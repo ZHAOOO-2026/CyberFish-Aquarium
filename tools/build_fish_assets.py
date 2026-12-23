@@ -13,9 +13,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 ATLAS = ROOT / "firmware/assets/fish_sprite_atlas.png"
+ENV_ATLAS = ROOT / "firmware/assets/aquarium_sprite_atlas.png"
 HEADER = ROOT / "firmware/idf_project/main/fish_sprites.h"
 ANDROID = ROOT / "android_app/app/src/main/res/drawable-nodpi"
-W, H, COUNT = 72, 64, 15
+W, H, COUNT, ENV_COUNT = 48, 40, 15, 8
 
 
 def read_rgba_png(path: Path):
@@ -90,31 +91,14 @@ def build_cell(src, sw, sh, index):
     rw, rh = max(1, round(cw * scale)), max(1, round(ch * scale))
     ox, oy = (W - rw) // 2, (H - rh) // 2
     out = bytearray(W * H * 4)
-    # Bilinear resampling in premultiplied-alpha space avoids pale fringes.
+    # Nearest-neighbor sampling preserves the hard-edged pixel-art clusters.
     for dy in range(rh):
-        fy = by0 + (dy + .5) * ch / rh - .5
-        sy0 = max(by0, min(by1 - 1, math.floor(fy)))
-        sy1 = min(by1 - 1, sy0 + 1)
-        wy = max(0.0, min(1.0, fy - sy0))
+        sy = min(by1 - 1, by0 + int((dy + .5) * ch / rh))
         for dx in range(rw):
-            fx = bx0 + (dx + .5) * cw / rw - .5
-            sx0 = max(bx0, min(bx1 - 1, math.floor(fx)))
-            sx1 = min(bx1 - 1, sx0 + 1)
-            wx = max(0.0, min(1.0, fx - sx0))
-            samples = []
-            for sx, sy, weight in ((sx0, sy0, (1-wx)*(1-wy)), (sx1, sy0, wx*(1-wy)), (sx0, sy1, (1-wx)*wy), (sx1, sy1, wx*wy)):
-                i = (sy * sw + sx) * 4
-                a = src[i + 3] / 255.0
-                samples.append((src[i] * a, src[i+1] * a, src[i+2] * a, src[i+3], weight))
-            alpha = sum(s[3] * s[4] for s in samples)
-            j = ((oy + dy) * W + ox + dx) * 4
-            if alpha > 0:
-                out[j:j+4] = bytes((
-                    max(0, min(255, round(sum(s[0]*s[4] for s in samples) * 255 / alpha))),
-                    max(0, min(255, round(sum(s[1]*s[4] for s in samples) * 255 / alpha))),
-                    max(0, min(255, round(sum(s[2]*s[4] for s in samples) * 255 / alpha))),
-                    max(0, min(255, round(alpha))),
-                ))
+            sx = min(bx1 - 1, bx0 + int((dx + .5) * cw / rw))
+            si = (sy * sw + sx) * 4
+            di = ((oy + dy) * W + ox + dx) * 4
+            out[di:di+4] = src[si:si+4]
     return out
 
 
@@ -133,29 +117,39 @@ def main():
     sw, sh, src = read_rgba_png(ATLAS)
     if sw < 4 or sh < 4:
         raise ValueError("atlas dimensions are not a 4x4 grid")
+    ew, eh, env_src = read_rgba_png(ENV_ATLAS)
+    if ew < 4 or eh < 4:
+        raise ValueError("environment atlas dimensions are not a 4x4 grid")
     ANDROID.mkdir(parents=True, exist_ok=True)
-    rgb_species, alpha_species = [], []
-    for species in range(COUNT):
-        pixels = build_cell(src, sw, sh, species)
-        write_png(ANDROID / f"fish_{species:02d}.png", pixels)
-        rgb, alpha = [], []
-        for i in range(0, len(pixels), 4):
-            r, g, b, a = pixels[i:i+4]
-            rgb.append(((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3))
-            alpha.append(a)
-        rgb_species.append(rgb)
-        alpha_species.append(alpha)
-    lines = ["#pragma once", "#include <stdint.h>", f"#define CF_FISH_W {W}", f"#define CF_FISH_H {H}", f"#define CF_FISH_COUNT {COUNT}", ""]
-    for name, species_data, ctype, fmt in (("cf_fish_rgb", rgb_species, "uint16_t", lambda x: f"0x{x:04x}"), ("cf_fish_alpha", alpha_species, "uint8_t", lambda x: str(x))):
-        lines.append(f"static const {ctype} {name}[CF_FISH_COUNT][CF_FISH_W*CF_FISH_H]={{")
-        for values in species_data:
+    def collect(atlas_src, atlas_w, atlas_h, count, output_prefix, output_dir, also_android=False):
+        rgbs, alphas = [], []
+        for index in range(count):
+            pixels = build_cell(atlas_src, atlas_w, atlas_h, index)
+            write_png(output_dir / f"{output_prefix}_{index:02d}.png", pixels)
+            if also_android:
+                write_png(ANDROID / f"{output_prefix}_{index:02d}.png", pixels)
+            rgb, alpha = [], []
+            for i in range(0, len(pixels), 4):
+                r, g, b, a = pixels[i:i+4]
+                rgb.append(((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3))
+                alpha.append(a)
+            rgbs.append(rgb)
+            alphas.append(alpha)
+        return rgbs, alphas
+
+    rgb_species, alpha_species = collect(src, sw, sh, COUNT, "fish", ANDROID)
+    rgb_env, alpha_env = collect(env_src, ew, eh, ENV_COUNT, "env", ROOT / "firmware/assets", also_android=True)
+    lines = ["#pragma once", "#include <stdint.h>", f"#define CF_FISH_W {W}", f"#define CF_FISH_H {H}", f"#define CF_FISH_COUNT {COUNT}", f"#define CF_ENV_COUNT {ENV_COUNT}", ""]
+    for name, data, ctype, fmt in (("cf_fish_rgb", rgb_species, "uint16_t", lambda x: f"0x{x:04x}"), ("cf_fish_alpha", alpha_species, "uint8_t", lambda x: str(x)), ("cf_env_rgb", rgb_env, "uint16_t", lambda x: f"0x{x:04x}"), ("cf_env_alpha", alpha_env, "uint8_t", lambda x: str(x))):
+        lines.append(f"static const {ctype} {name}[{len(data)}][CF_FISH_W*CF_FISH_H]={{")
+        for values in data:
             lines.append("{")
             for start in range(0, len(values), 16):
                 lines.append(",".join(fmt(v) for v in values[start:start+16]) + ",")
             lines.append("},")
         lines.append("};")
     HEADER.write_text("\n".join(lines) + "\n", encoding="ascii")
-    print(f"Generated {COUNT} {W}x{H} PNG previews and firmware sprites from {sw}x{sh} atlas")
+    print(f"Generated {COUNT} fish and {ENV_COUNT} environment sprites at {W}x{H} from two transparent atlases")
 
 
 if __name__ == "__main__":

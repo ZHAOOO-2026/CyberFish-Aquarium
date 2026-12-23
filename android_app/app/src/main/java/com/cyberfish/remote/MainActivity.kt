@@ -63,6 +63,8 @@ class MainActivity : Activity() {
     private lateinit var statusText: TextView
     private lateinit var balanceText: TextView
     private lateinit var pageHost: FrameLayout
+    private lateinit var marketPage: View
+    private lateinit var focusPresetRow: LinearLayout
     private lateinit var focusTimerText: TextView
     private lateinit var focusStateText: TextView
     private lateinit var wifiStateText: TextView
@@ -71,6 +73,9 @@ class MainActivity : Activity() {
     private val tabButtons = mutableListOf<TextView>()
     private val fishCountLabels = mutableMapOf<String, MutableList<TextView>>()
     private val fishPreviewViews = mutableMapOf<String, View>()
+    private val placementButtons = mutableMapOf<String, Button>()
+    private val bioPlacementButtons = mutableMapOf<String, Button>()
+    private lateinit var seaweedPlacementButton: Button
     private lateinit var navIndicator: View
     private lateinit var navTrack: FrameLayout
     private var navTouchX = 0f
@@ -80,6 +85,8 @@ class MainActivity : Activity() {
     private val focusPrefs by lazy { getSharedPreferences("cyberfish_focus", MODE_PRIVATE) }
     private val focusHandler = Handler(Looper.getMainLooper())
     private var selectedFocusMinutes = 25
+    private var selectedBreakMinutes = 5
+    private var isBreakPhase = false
     private var focusRemainingMs = 25L * 60_000L
     private var focusEndAtMs = 0L
     private var focusRunning = false
@@ -90,6 +97,8 @@ class MainActivity : Activity() {
     private var walletSyncFish = 0
     private var walletSyncPending = 0
     private var refreshStatsChart: (() -> Unit)? = null
+    private var marketOpen = false
+    private var linkedTask = ""
 
     private val scanCallback = object : ScanCallback() {
         override fun onScanResult(callbackType: Int, result: ScanResult) {
@@ -163,6 +172,7 @@ class MainActivity : Activity() {
             if (status == BluetoothGatt.GATT_SUCCESS && characteristic.uuid == statusId) {
                 updateState(value)
                 syncPhoneTime()
+                send(15, byteArrayOf(if (focusPrefs.getBoolean("clock_visible", true)) 1 else 0))
                 walletDirty = true
             }
         }
@@ -343,7 +353,7 @@ class MainActivity : Activity() {
         }
         navTrack.addView(navIndicator, FrameLayout.LayoutParams(dp(64), dp(40)))
         val navLabels = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-        val names = listOf("专注", "计划", "鱼市", "统计")
+        val names = listOf("专注", "计划", "统计")
         for (i in names.indices) {
             val item = TextView(this).apply {
                 text = names[i]
@@ -387,8 +397,8 @@ class MainActivity : Activity() {
         pages.clear()
         pages.add(makeFocusPage())
         pages.add(makePlanPage())
-        pages.add(makeCollectionPage())
         pages.add(makeStatsPage())
+        marketPage = makeCollectionPage()
         updateBalanceFromPrefs()
         showTab(0, false)
     }
@@ -412,6 +422,78 @@ class MainActivity : Activity() {
         val content = pageContent()
         content.addView(section("计划", "把要做的事拆成一轮一轮专注"))
         val editorCard = card(0xffffffff.toInt(), 16)
+        val objective = EditText(this).apply {
+            hint = "OKR 目标：例如，稳定完成本周复习计划"
+            setText(focusPrefs.getString("okr_objective", ""))
+            textSize = 15f; setPadding(dp(14), dp(8), dp(14), dp(8)); background = rounded(0xfff3f4f6.toInt(), 12)
+        }
+        editorCard.addView(objective, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52)).apply { bottomMargin = dp(8) })
+        val keyResults = EditText(this).apply {
+            hint = "关键结果：每行一项，可关联下方计划"
+            setText(focusPrefs.getString("okr_results", ""))
+            textSize = 14f; minLines = 2; gravity = Gravity.TOP; setPadding(dp(14), dp(10), dp(14), dp(10)); background = rounded(0xfff3f4f6.toInt(), 12)
+        }
+        editorCard.addView(keyResults, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(84)).apply { bottomMargin = dp(8) })
+        editorCard.addView(button("保存 OKR", false) {
+            focusPrefs.edit().putString("okr_objective", objective.text.toString().trim()).putString("okr_results", keyResults.text.toString().trim()).apply()
+            toast("OKR 已保存")
+        })
+        val calendarCard = card(0xffffffff.toInt(), 16)
+        calendarCard.addView(label("计划日历", 16f, 0xff111827.toInt(), true))
+        val calendarModes = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(8), 0, dp(4)) }
+        val calendarBody = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(8), 0, 0) }
+        val calendarModeButtons = mutableListOf<Button>()
+        var calendarMode = 0
+        fun renderCalendar() {
+            calendarBody.removeAllViews()
+            val now = Calendar.getInstance()
+            if (calendarMode == 0) {
+                calendarBody.addView(label("今天 · ${now.get(Calendar.YEAR)}年${now.get(Calendar.MONTH) + 1}月${now.get(Calendar.DAY_OF_MONTH)}日", 14f, 0xff334155.toInt(), true))
+                calendarBody.addView(label("今日专注 ${focusPrefs.getInt("day_%04d%02d%02d".format(now.get(Calendar.YEAR), now.get(Calendar.MONTH)+1, now.get(Calendar.DAY_OF_MONTH)), 0)} 分钟", 12f, 0xff64748b.toInt()).apply { setPadding(0, dp(5), 0, 0) })
+            } else if (calendarMode == 1) {
+                val week = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                for (offset in 6 downTo 0) {
+                    val d = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -offset) }
+                    val key = "day_%04d%02d%02d".format(d.get(Calendar.YEAR), d.get(Calendar.MONTH)+1, d.get(Calendar.DAY_OF_MONTH))
+                    val cell = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; background = rounded(if (offset == 0) 0xffe7f0ff.toInt() else 0xfff6f7f9.toInt(), 10); setPadding(0, dp(8), 0, dp(8)) }
+                    cell.addView(label(listOf("日","一","二","三","四","五","六")[d.get(Calendar.DAY_OF_WEEK)-1], 11f, 0xff64748b.toInt()))
+                    cell.addView(label("${d.get(Calendar.DAY_OF_MONTH)}", 13f, 0xff1f2937.toInt(), true))
+                    cell.addView(label("${focusPrefs.getInt(key, 0)}′", 9f, 0xff3b82f6.toInt()))
+                    week.addView(cell, LinearLayout.LayoutParams(0, dp(64), 1f).apply { if (offset < 6) leftMargin = dp(3) })
+                }
+                calendarBody.addView(week)
+            } else {
+                val month = Calendar.getInstance().apply { set(Calendar.DAY_OF_MONTH, 1) }
+                calendarBody.addView(label("${month.get(Calendar.YEAR)}年${month.get(Calendar.MONTH)+1}月 · 专注记录", 14f, 0xff334155.toInt(), true))
+                val firstOffset = (month.get(Calendar.DAY_OF_WEEK) + 5) % 7
+                val total = month.getActualMaximum(Calendar.DAY_OF_MONTH)
+                val grid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(8), 0, 0) }
+                var day = 1
+                repeat(6) { weekIndex ->
+                    val line = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                    repeat(7) { col ->
+                        val n = weekIndex * 7 + col - firstOffset + 1
+                        val cell = if (n in 1..total) {
+                            val key = "day_%04d%02d%02d".format(month.get(Calendar.YEAR), month.get(Calendar.MONTH)+1, n)
+                            val minutes = focusPrefs.getInt(key, 0)
+                            label("$n" + if (minutes > 0) "\n•" else "", 11f, if (minutes > 0) 0xff2563eb.toInt() else 0xff64748b.toInt()).apply { gravity = Gravity.CENTER; background = rounded(if (minutes > 0) 0xffe8f1ff.toInt() else 0xfff6f7f9.toInt(), 8) }
+                        } else View(this)
+                        line.addView(cell, LinearLayout.LayoutParams(0, dp(32), 1f).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) })
+                    }
+                    grid.addView(line)
+                }
+                calendarBody.addView(grid)
+            }
+        }
+        listOf("日", "周", "月").forEachIndexed { i, title ->
+            val b = button(title, i == 0) {
+                calendarMode = i; renderCalendar()
+                calendarModeButtons.forEachIndexed { j, item -> item.background = rounded(if (j == i) 0xff3b82f6.toInt() else 0xffeef0f2.toInt(), 22); item.setTextColor(if (j == i) Color.WHITE else 0xff3c4148.toInt()) }
+            }
+            calendarModeButtons.add(b)
+            calendarModes.addView(b, LinearLayout.LayoutParams(0, dp(40), 1f).apply { if (i > 0) leftMargin = dp(6) })
+        }
+        calendarCard.addView(calendarModes); calendarCard.addView(calendarBody); renderCalendar()
         val setNames = (focusPrefs.getStringSet("plan_sets", setOf("日常")) ?: setOf("日常")).toMutableSet().apply { if (isEmpty()) add("日常") }
         val selectedSet = focusPrefs.getString("selected_plan_set", "日常") ?: "日常"
         val setRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
@@ -455,7 +537,7 @@ class MainActivity : Activity() {
                 val check = CheckBox(this).apply { text = task; textSize = 14f; setTextColor(0xff111827.toInt()); isChecked = focusPrefs.getBoolean(doneKey, false) }
                 check.setOnCheckedChangeListener { _, checked -> focusPrefs.edit().putBoolean(doneKey, checked).apply() }
                 item.addView(check, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-                item.addView(button("专注", true) { showTab(0); startFocusTimer() }.apply { layoutParams = LinearLayout.LayoutParams(dp(80), dp(48)) })
+                item.addView(button("专注", true) { linkedTask = task; focusPrefs.edit().putString("linked_task", task).apply(); showTab(0); startFocusTimer() }.apply { layoutParams = LinearLayout.LayoutParams(dp(80), dp(48)) })
                 planList.addView(item)
             }
         }
@@ -474,50 +556,47 @@ class MainActivity : Activity() {
         })
         editorCard.addView(planList)
         content.addView(editorCard)
+        content.addView(calendarCard)
         renderPlans()
         return scrollPage(content)
     }
 
     private fun makeFocusPage(): View {
         val content = pageContent()
-        content.addView(section("专注时钟", "完成一轮专注，获得 1 个番茄币"))
+        val titleRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(2), dp(8), dp(2), dp(12)) }
+        val titleColumn = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f) }
+        titleColumn.addView(label("专注", 26f, 0xff111827.toInt(), true))
+        titleColumn.addView(label("FOCUS · WORK / REST", 10f, 0xff6b7280.toInt(), true).apply { letterSpacing = .10f; setPadding(0, dp(2), 0, 0) })
+        titleRow.addView(titleColumn)
+        val marketButton = button("🛍 鱼市", false) { openMarket() }.apply { layoutParams = LinearLayout.LayoutParams(dp(104), dp(44)) }
+        titleRow.addView(marketButton)
+        content.addView(titleRow)
+
         val focus = card(0xffffffff.toInt(), 22)
-        focusStateText = label("准备开始", 14f, 0xff688078.toInt(), true).apply { gravity = Gravity.CENTER; setPadding(0, dp(4), 0, dp(8)) }
-        focusTimerText = label("25:00", 46f, 0xff1f493e.toInt(), true).apply { gravity = Gravity.CENTER; setPadding(0, dp(5), 0, dp(14)) }
+        focusStateText = label("工作 25 分 · 休息 5 分", 14f, 0xff6b7280.toInt(), true).apply { gravity = Gravity.CENTER; setPadding(0, dp(4), 0, dp(4)) }
+        focusTimerText = label("25:00", 54f, 0xff2563eb.toInt(), true).apply { gravity = Gravity.CENTER; setPadding(0, dp(4), 0, dp(12)) }
         focus.addView(focusStateText); focus.addView(focusTimerText)
-        row(focus, button("15 分", selectedFocusMinutes == 15) { selectFocusDuration(15) }, button("25 分", selectedFocusMinutes == 25) { selectFocusDuration(25) })
-        row(focus, button("45 分", selectedFocusMinutes == 45) { selectFocusDuration(45) }, button("60 分", selectedFocusMinutes == 60) { selectFocusDuration(60) })
-        focus.addView(button("自定义专注时长", false) { showDurationDialog() })
-        focus.addView(button("开始专注", true) { startFocusTimer() })
-        row(focus, button("暂停 / 继续", false) { toggleFocusTimer() }, button("结束本轮", false) { resetFocusTimer() })
+        row(focus,
+            button("默认 25 / 5", !focusPrefs.contains("duration_work")) { selectFocusDurations(25, 5); toast("已切换默认番茄周期") },
+            button("自定义时长", false) { showDurationDialog() })
+        focusPresetRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; setPadding(0, dp(3), 0, dp(10)) }
+        focus.addView(focusPresetRow)
+        refreshDurationPresets()
+        focus.addView(button("开始专注", true) { startFocusTimer() }.apply { textSize = 16f; layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(54)).apply { bottomMargin = dp(8) } })
+        row(focus, button("暂停 / 继续", false) { toggleFocusTimer() }, button("重置", false) { resetFocusTimer() })
+        focus.addView(label("完成工作段后自动进入休息，并按专注时长获得鱼币。", 12f, 0xff6b7280.toInt()).apply { gravity = Gravity.CENTER; setPadding(0, dp(8), 0, 0) })
         content.addView(focus)
-        content.addView(label("专注由手机独立计时；完成后按时长获得鱼币，连接鱼缸后自动同步。", 13f, 0xff777b82.toInt()).apply { setPadding(dp(4), dp(7), dp(4), 0) })
-        content.addView(section("自习室", "安静自习模式 · 专注记录计入统计"))
-        val room = card(0xffffffff.toInt(), 16)
-        val roomName = EditText(this).apply {
-            setText(focusPrefs.getString("study_room_name", "安静自习室")); hint = "自习室名称"; maxLines = 1
-            setPadding(dp(16), 0, dp(16), 0); background = rounded(0xfff3f4f6.toInt(), 8)
-        }
-        room.addView(roomName, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)).apply { bottomMargin = dp(8) })
-        val roomState = label(if (focusPrefs.getBoolean("study_room_active", false)) "正在自习" else "尚未进入", 13f, 0xff6b7280.toInt()).apply { setPadding(0, 0, 0, dp(8)) }
-        room.addView(roomState)
-        row(room,
-            button("进入自习室", true) {
-                val name = roomName.text.toString().trim().ifEmpty { "安静自习室" }
-                focusPrefs.edit().putString("study_room_name", name).putBoolean("study_room_active", true).apply()
-                roomState.text = "正在自习：$name"
-                startFocusTimer()
-            },
-            button("结束本次自习", false) {
-                focusPrefs.edit().putBoolean("study_room_active", false).apply(); roomState.text = "尚未进入"
-                if (focusRunning) toggleFocusTimer()
-            })
-        content.addView(room)
+
+        val linked = focusPrefs.getString("linked_task", "") ?: ""
+        if (linked.isNotBlank()) content.addView(label("当前关联计划：$linked", 13f, 0xff2563eb.toInt(), true).apply { setPadding(dp(4), dp(12), dp(4), 0) })
         return scrollPage(content)
     }
-
     private fun makeCollectionPage(): View {
         val content = pageContent()
+        val marketHeader = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(2), dp(6), dp(2), dp(8)) }
+        marketHeader.addView(label("鱼市", 24f, 0xff111827.toInt(), true), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        marketHeader.addView(button("‹ 返回", false) { closeMarket() }.apply { layoutParams = LinearLayout.LayoutParams(dp(88), dp(42)) })
+        content.addView(marketHeader)
         val fishOffers = listOf(
             Triple("koi", "铜带蝴蝶鱼", 4), Triple("neon", "皇家宝石鱼", 1), Triple("mechanical", "狐面鱼", 5),
             Triple("angel", "皇帝神仙鱼", 3), Triple("gold", "红海蝶鱼", 3), Triple("betta", "火焰蓑鲉", 4),
@@ -560,9 +639,23 @@ class MainActivity : Activity() {
             entry.addView(fishName, LinearLayout.LayoutParams(0, dp(48), 1f).apply { leftMargin = dp(8) })
             entry.addView(button("${offer.third} 币兑换", true) { purchaseFish(offer.first, offer.second, offer.third) }.apply { layoutParams = LinearLayout.LayoutParams(dp(120), dp(48)) })
             fishCard.addView(entry)
+            val placementRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(60), 0, 0, dp(8)) }
+            placementRow.addView(label("鱼缸展示", 12f, 0xff6b7280.toInt()), LinearLayout.LayoutParams(0, dp(40), 1f))
+            val placed = button(if (focusPrefs.getBoolean("placed_${offer.first}", false)) "移出鱼缸" else "放入鱼缸", false) { toggleFishPlacement(offer.first, offer.second) }
+                .apply { layoutParams = LinearLayout.LayoutParams(dp(108), dp(40)) }
+            placementButtons[offer.first] = placed
+            placementRow.addView(placed)
+            fishCard.addView(placementRow)
             if (i != fishOffers.lastIndex) fishCard.addView(View(this).apply { setBackgroundColor(0xfff1f3f5.toInt()) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)))
         }
         groupPage.addView(fishCard)
+
+        groupPage.addView(section("海草与伙伴", "像素生物也可以单独放入或收回鱼缸"))
+        val decorCard = card(0xffffffff.toInt(), 16)
+        addDecorOffer(decorCard, "seaweed", "像素海草", 2, R.drawable.env_03)
+        addDecorOffer(decorCard, "turtle", "绿海龟", 3, R.drawable.env_01)
+        addDecorOffer(decorCard, "crab", "礁石螃蟹", 3, R.drawable.env_00)
+        groupPage.addView(decorCard)
 
         groupPage.addView(section("鱼饵与成长", "选择鱼种和鱼饵，喂养升级后可出售"))
         val growCard = card(0xffffffff.toInt(), 16)
@@ -635,9 +728,9 @@ class MainActivity : Activity() {
         wifi.addView(wifiStateText)
         wifi.addView(button("保存并连接 Wi‑Fi", true) { sendWifiConfig(ssid.text.toString().trim(), password.text.toString()) })
         val clockSwitch = Switch(this).apply {
-            text = "在鱼缸显示时间"; isChecked = true; setTextColor(0xff111827.toInt())
+            text = "在鱼缸显示时间"; isChecked = focusPrefs.getBoolean("clock_visible", true); setTextColor(0xff111827.toInt())
             setPadding(0, dp(8), 0, 0)
-            setOnCheckedChangeListener { _, enabled -> send(15, byteArrayOf(if (enabled) 1 else 0)) }
+            setOnCheckedChangeListener { _, enabled -> focusPrefs.edit().putBoolean("clock_visible", enabled).apply(); send(15, byteArrayOf(if (enabled) 1 else 0)) }
         }
         wifi.addView(clockSwitch)
         overallPage.addView(wifi)
@@ -711,9 +804,10 @@ class MainActivity : Activity() {
 
     private fun showTab(index: Int, animate: Boolean = true) {
         if (!::pageHost.isInitialized || pages.isEmpty()) return
+        marketOpen = false
         val previousTab = selectedTab
         selectedTab = index.coerceIn(0, pages.lastIndex)
-        if (selectedTab == 3) { updateStatsSummary(); refreshStatsChart?.invoke() }
+        if (selectedTab == 2) { updateStatsSummary(); refreshStatsChart?.invoke() }
         pageHost.removeAllViews()
         val page = pages[selectedTab]
         pageHost.addView(page, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -779,7 +873,7 @@ class MainActivity : Activity() {
     }
 
     private inner class FishMarkView(context: android.content.Context, private val species: Int = 0, private val fishId: String? = null) : View(context) {
-        private val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        private val p = Paint(Paint.ANTI_ALIAS_FLAG)
         private val sprite: android.graphics.Bitmap = android.graphics.BitmapFactory.decodeResource(resources, when (species % 15) {
             0 -> R.drawable.fish_00; 1 -> R.drawable.fish_01; 2 -> R.drawable.fish_02; 3 -> R.drawable.fish_03; 4 -> R.drawable.fish_04
             5 -> R.drawable.fish_05; 6 -> R.drawable.fish_06; 7 -> R.drawable.fish_07; 8 -> R.drawable.fish_08; 9 -> R.drawable.fish_09
@@ -828,6 +922,22 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun openMarket() {
+        if (!::pageHost.isInitialized || !::marketPage.isInitialized || marketOpen) return
+        marketOpen = true
+        pageHost.removeAllViews()
+        marketPage.alpha = 0.92f
+        marketPage.translationX = pageHost.width.toFloat().coerceAtLeast(dp(48).toFloat())
+        pageHost.addView(marketPage)
+        marketPage.animate().translationX(0f).alpha(1f).setDuration(300).setInterpolator(DecelerateInterpolator()).start()
+    }
+
+    private fun closeMarket() {
+        if (!marketOpen) return
+        marketPage.animate().translationX(pageHost.width.toFloat()).alpha(.92f).setDuration(220)
+            .setInterpolator(DecelerateInterpolator()).withEndAction { showTab(selectedTab, false) }.start()
+    }
+
     @SuppressLint("MissingPermission")
     private fun initScanner() = refreshBluetoothState()
 
@@ -871,36 +981,53 @@ class MainActivity : Activity() {
     private fun connect(device: BluetoothDevice){gatt?.close();gatt=if(Build.VERSION.SDK_INT>=23)device.connectGatt(this,false,gattCallback,2)else device.connectGatt(this,false,gattCallback)}
     @SuppressLint("MissingPermission")
     private fun readStatus(g:BluetoothGatt,ch:BluetoothGattCharacteristic){if(Build.VERSION.SDK_INT>=33)g.readCharacteristic(ch)else g.readCharacteristic(ch)}
-    private fun selectFocusDuration(minutes: Int) {
+    private fun selectFocusDurations(work: Int, rest: Int, announce: Boolean = false) {
         if (focusRunning) { toast("请先暂停或结束当前专注"); return }
-        selectedFocusMinutes = minutes
-        focusRemainingMs = minutes * 60_000L
-        focusPrefs.edit().putInt("duration_min", minutes).putLong("remaining_ms", focusRemainingMs).apply()
-        focusTimerText.text = "%02d:00".format(minutes)
-        focusStateText.text = "准备开始"
-        toast("已选择 $minutes 分钟")
+        if (work !in 1..120 || rest !in 1..60) { toast("工作 1–120 分钟，休息 1–60 分钟"); return }
+        selectedFocusMinutes = work; selectedBreakMinutes = rest; isBreakPhase = false
+        focusRemainingMs = work * 60_000L
+        focusPrefs.edit().putInt("duration_work", work).putInt("duration_break", rest).putBoolean("break_phase", false).putLong("remaining_ms", focusRemainingMs).apply()
+        updateFocusDisplay(); if (announce) toast("已选择 $work / $rest 分钟")
+    }
+    private fun refreshDurationPresets() {
+        if (!::focusPresetRow.isInitialized) return
+        focusPresetRow.removeAllViews()
+        val presets = (focusPrefs.getStringSet("duration_presets", emptySet()) ?: emptySet()).toList().sorted()
+        if (presets.isNotEmpty()) {
+            val scroller = android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
+            val line = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            presets.forEachIndexed { i, value ->
+                val parts = value.split("/"); val work = parts.getOrNull(0)?.toIntOrNull(); val rest = parts.getOrNull(1)?.toIntOrNull()
+                if (work != null && rest != null) line.addView(button("$work / $rest", selectedFocusMinutes == work && selectedBreakMinutes == rest) { selectFocusDurations(work, rest, true) }.apply { layoutParams = LinearLayout.LayoutParams(dp(92), dp(40)).apply { if (i > 0) leftMargin = dp(6) } })
+            }
+            scroller.addView(line); focusPresetRow.addView(scroller, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)))
+        }
     }
     private fun showDurationDialog() {
-        val input = EditText(this).apply {
-            inputType = InputType.TYPE_CLASS_NUMBER
-            setText(selectedFocusMinutes.toString())
-            setSelection(text.length)
-            hint = "1–120 分钟"
-        }
-        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(24), dp(8), dp(24), 0); addView(input, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52))) }
-        AlertDialog.Builder(this).setTitle("自定义专注时长").setView(box)
+        val workInput = EditText(this).apply { inputType = InputType.TYPE_CLASS_NUMBER; setText(selectedFocusMinutes.toString()); hint = "工作分钟（1–120）" }
+        val restInput = EditText(this).apply { inputType = InputType.TYPE_CLASS_NUMBER; setText(selectedBreakMinutes.toString()); hint = "休息分钟（1–60）" }
+        val savePreset = CheckBox(this).apply { text = "保存为可复用时长"; isChecked = true; setTextColor(0xff334155.toInt()) }
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(24), dp(8), dp(24), 0); addView(workInput, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52))); addView(restInput, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52))); addView(savePreset) }
+        AlertDialog.Builder(this).setTitle("自定义番茄周期").setView(box)
             .setNegativeButton("取消", null)
             .setPositiveButton("确定") { _, _ ->
-                val minutes = input.text.toString().toIntOrNull()
-                if (minutes == null || minutes !in 1..120) toast("请输入 1 到 120 分钟") else selectFocusDuration(minutes)
+                val work = workInput.text.toString().toIntOrNull(); val rest = restInput.text.toString().toIntOrNull()
+                if (work == null || rest == null || work !in 1..120 || rest !in 1..60) toast("工作 1–120 分钟，休息 1–60 分钟") else {
+                    selectFocusDurations(work, rest)
+                    if (savePreset.isChecked) { val presets = (focusPrefs.getStringSet("duration_presets", emptySet()) ?: emptySet()).toMutableSet(); presets.add("$work/$rest"); focusPrefs.edit().putStringSet("duration_presets", presets).apply() }
+                    refreshDurationPresets(); toast("已保存并选择 $work / $rest 分钟")
+                }
             }.show()
     }
     private fun persistFocusTimer() {
-        focusPrefs.edit().putInt("duration_min", selectedFocusMinutes).putLong("remaining_ms", focusRemainingMs)
+        focusPrefs.edit().putInt("duration_min", selectedFocusMinutes).putInt("duration_work", selectedFocusMinutes).putInt("duration_break", selectedBreakMinutes).putBoolean("break_phase", isBreakPhase).putLong("remaining_ms", focusRemainingMs)
             .putLong("end_at_ms", focusEndAtMs).putBoolean("running", focusRunning).apply()
     }
     private fun restoreFocusTimer() {
         selectedFocusMinutes = focusPrefs.getInt("duration_min", 25).coerceIn(1, 120)
+        selectedFocusMinutes = focusPrefs.getInt("duration_work", selectedFocusMinutes).coerceIn(1, 120)
+        selectedBreakMinutes = focusPrefs.getInt("duration_break", 5).coerceIn(1, 60)
+        isBreakPhase = focusPrefs.getBoolean("break_phase", false)
         focusRemainingMs = focusPrefs.getLong("remaining_ms", selectedFocusMinutes * 60_000L)
         focusEndAtMs = focusPrefs.getLong("end_at_ms", 0L)
         focusRunning = focusPrefs.getBoolean("running", false)
@@ -909,7 +1036,7 @@ class MainActivity : Activity() {
     }
     private fun startFocusTimer() {
         if (focusRunning) return
-        if (focusRemainingMs <= 0L) focusRemainingMs = selectedFocusMinutes * 60_000L
+        if (focusRemainingMs <= 0L) focusRemainingMs = (if (isBreakPhase) selectedBreakMinutes else selectedFocusMinutes) * 60_000L
         focusEndAtMs = System.currentTimeMillis() + focusRemainingMs
         focusRunning = true
         persistFocusTimer()
@@ -923,7 +1050,7 @@ class MainActivity : Activity() {
         } else startFocusTimer()
     }
     private fun resetFocusTimer() {
-        focusRunning = false; focusEndAtMs = 0L; focusRemainingMs = selectedFocusMinutes * 60_000L
+        focusRunning = false; focusEndAtMs = 0L; isBreakPhase = false; focusRemainingMs = selectedFocusMinutes * 60_000L
         persistFocusTimer(); updateFocusDisplay()
     }
     private fun refreshFocusTimer() {
@@ -939,11 +1066,15 @@ class MainActivity : Activity() {
         if (!::focusTimerText.isInitialized) return
         val seconds = (focusRemainingMs + 999L) / 1000L
         focusTimerText.text = "%02d:%02d".format(seconds / 60, seconds % 60)
-        focusStateText.text = if (focusRunning) "专注进行中" else if (focusRemainingMs < selectedFocusMinutes * 60_000L) "已暂停" else "准备开始"
+        val phaseTotal = (if (isBreakPhase) selectedBreakMinutes else selectedFocusMinutes) * 60_000L
+        focusStateText.text = if (isBreakPhase) { if (focusRunning) "休息中 · $selectedBreakMinutes 分钟" else if (focusRemainingMs < phaseTotal) "休息已暂停" else "休息阶段" } else { if (focusRunning) "工作中 · $selectedFocusMinutes 分钟" else if (focusRemainingMs < phaseTotal) "已暂停" else "工作 $selectedFocusMinutes 分 · 休息 $selectedBreakMinutes 分" }
     }
     private fun completeFocusSession() {
-        focusRunning = false; focusEndAtMs = 0L; focusRemainingMs = 0L
-        val coins = selectedFocusMinutes / 25
+        focusRunning = false; focusEndAtMs = 0L
+        if (isBreakPhase) {
+            isBreakPhase = false; focusRemainingMs = selectedFocusMinutes * 60_000L; persistFocusTimer(); updateFocusDisplay(); toast("休息完成，下一轮准备好了"); return
+        }
+        val coins = (selectedFocusMinutes + 4) / 5
         val oldPending = focusPrefs.getInt("pending_coins", 0)
         val sessions = focusPrefs.getInt("sessions", 0) + 1
         val totalMinutes = focusPrefs.getInt("total_minutes", 0) + selectedFocusMinutes
@@ -954,6 +1085,7 @@ class MainActivity : Activity() {
         focusPrefs.edit().putInt(dayKey, focusPrefs.getInt(dayKey, 0) + selectedFocusMinutes).apply()
         val hourKey = "hour_${dayKey}_%02d".format(cal.get(java.util.Calendar.HOUR_OF_DAY))
         focusPrefs.edit().putInt(hourKey, focusPrefs.getInt(hourKey, 0) + selectedFocusMinutes).apply()
+        isBreakPhase = true; focusRemainingMs = selectedBreakMinutes * 60_000L
         persistFocusTimer(); updateFocusDisplay(); updateBalanceFromPrefs(); updateStatsSummary(); refreshStatsChart?.invoke()
         toast("专注完成！获得 $coins 枚鱼币")
         walletDirty = true
@@ -966,6 +1098,18 @@ class MainActivity : Activity() {
         }
         val names = mapOf("koi" to "铜带蝴蝶鱼", "neon" to "皇家宝石鱼", "mechanical" to "狐面鱼", "angel" to "皇帝神仙鱼", "gold" to "红海蝶鱼", "betta" to "火焰蓑鲉", "puffer" to "刺鲀", "shark" to "黑鳍礁鲨", "guppy" to "蓝绿雀鲷", "eel" to "海鳗", "jelly" to "蓝月水母", "seahorse" to "海马", "shrimp" to "清洁虾", "clown" to "小丑鱼", "tang" to "蓝吊")
         names.forEach { (id, name) -> fishCountLabels[id]?.forEach { it.text = "$name  ·  ${focusPrefs.getInt("fish_$id", 0)} 条 · Lv.${focusPrefs.getInt("growth_$id", 0)}" } }
+        placementButtons.forEach { (id, view) ->
+            val placed = focusPrefs.getBoolean("placed_$id", false)
+            view.text = if (placed) "移出鱼缸" else "放入鱼缸"
+            view.setTextColor(if (placed) 0xff1d4ed8.toInt() else 0xff334155.toInt())
+            view.background = rounded(if (placed) 0xffdbeafe.toInt() else 0xffeef2f7.toInt(), 22)
+        }
+        bioPlacementButtons.forEach { (id, view) ->
+            val placed = if (id == "seaweed") focusPrefs.getInt("seaweed_placed", 4) else if (id == "turtle") focusPrefs.getBoolean("placed_bio_turtle", true) else focusPrefs.getBoolean("placed_bio_crab", true)
+            view.text = when (id) { "seaweed" -> if ((placed as Int) > 0) "收回海草 $placed/4" else "放入海草"; else -> if (placed as Boolean) "移出鱼缸" else "放入鱼缸" }
+            view.setTextColor(if ((id == "seaweed" && placed as Int > 0) || (id != "seaweed" && placed as Boolean)) 0xff1d4ed8.toInt() else 0xff334155.toInt())
+            view.background = rounded(if (view.text.toString().startsWith("收回") || view.text.toString().startsWith("移出")) 0xffdbeafe.toInt() else 0xffeef2f7.toInt(), 22)
+        }
         fishPreviewViews.values.forEach { it.invalidate() }
     }
     private fun initializeLocalWallet(deviceCoins: Int, deviceFish: Int) {
@@ -984,8 +1128,8 @@ class MainActivity : Activity() {
     }
     private fun purchaseFish(id: String, name: String, price: Int) {
         val coins = focusPrefs.getInt("fish_coins", 0)
-        if (coins < price) { toast("鱼币不够，完成专注可以获得鱼币"); return }
-        focusPrefs.edit().putInt("fish_coins", coins - price)
+        if (!BuildConfig.DEBUG && coins < price) { toast("鱼币不够，完成专注可以获得鱼币"); return }
+        focusPrefs.edit().putInt("fish_coins", if (BuildConfig.DEBUG) coins else coins - price)
             .putInt("fish_count_local", focusPrefs.getInt("fish_count_local", 1) + 1)
             .putInt("fish_$id", focusPrefs.getInt("fish_$id", 0) + 1).apply()
         updateBalanceFromPrefs(); walletDirty = true; syncLocalWallet(); syncSpeciesToDevice()
@@ -993,9 +1137,54 @@ class MainActivity : Activity() {
     }
     private fun purchaseBait(kind: String, price: Int) {
         val coins = focusPrefs.getInt("fish_coins", 0)
-        if (coins < price) { toast("鱼币不够，完成专注可以获得鱼币"); return }
-        focusPrefs.edit().putInt("fish_coins", coins - price).putInt("bait_$kind", focusPrefs.getInt("bait_$kind", 0) + 1).apply()
+        if (!BuildConfig.DEBUG && coins < price) { toast("鱼币不够，完成专注可以获得鱼币"); return }
+        focusPrefs.edit().putInt("fish_coins", if (BuildConfig.DEBUG) coins else coins - price).putInt("bait_$kind", focusPrefs.getInt("bait_$kind", 0) + 1).apply()
         updateBalanceFromPrefs(); walletDirty = true; syncLocalWallet(); toast("鱼饵已放进库存")
+    }
+
+    private fun addDecorOffer(parent: LinearLayout, id: String, name: String, price: Int, icon: Int) {
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(8), 0, dp(8)) }
+        row.addView(android.widget.ImageView(this).apply { setImageResource(icon); scaleType = android.widget.ImageView.ScaleType.FIT_CENTER }, LinearLayout.LayoutParams(dp(48), dp(44)))
+        row.addView(label(name, 15f, 0xff111827.toInt(), true), LinearLayout.LayoutParams(0, dp(44), 1f).apply { leftMargin = dp(8) })
+        row.addView(button("${price} 币兑换", true) { purchaseDecor(id, price) }.apply { layoutParams = LinearLayout.LayoutParams(dp(120), dp(44)) })
+        parent.addView(row)
+        val placement = button("", false) { toggleDecorPlacement(id, name) }.apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(40)) }
+        bioPlacementButtons[id] = placement
+        parent.addView(placement, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(40)).apply { bottomMargin = dp(6) })
+    }
+
+    private fun purchaseDecor(id: String, price: Int) {
+        val coins = focusPrefs.getInt("fish_coins", 0)
+        if (!BuildConfig.DEBUG && coins < price) { toast("鱼币不够，完成番茄专注可以获得鱼币"); return }
+        val key = "decor_$id"
+        focusPrefs.edit().putInt("fish_coins", if (BuildConfig.DEBUG) coins else coins - price)
+            .putInt(key, focusPrefs.getInt(key, 0) + 1).apply()
+        updateBalanceFromPrefs(); walletDirty = true; syncLocalWallet(); toast("已兑换像素装饰")
+    }
+
+    private fun toggleFishPlacement(id: String, name: String) {
+        val key = "placed_$id"
+        val placed = focusPrefs.getBoolean(key, false)
+        if (!placed && !BuildConfig.DEBUG && focusPrefs.getInt("fish_$id", 0) < 1) { toast("先兑换$name"); return }
+        val active = listOf("koi", "neon", "mechanical", "angel", "gold", "betta", "puffer", "shark", "guppy", "eel", "jelly", "seahorse", "shrimp", "clown", "tang").count { focusPrefs.getBoolean("placed_$it", false) }
+        if (!placed && active >= 4) { toast("C3 鱼缸最多放 4 条，先收回一条"); return }
+        focusPrefs.edit().putBoolean(key, !placed).putBoolean("placement_configured", true).apply()
+        updateBalanceFromPrefs(); syncSpeciesToDevice(); toast(if (placed) "已从鱼缸收回$name" else "$name 正在游入鱼缸")
+    }
+
+    private fun toggleDecorPlacement(id: String, name: String) {
+        if (id == "seaweed") {
+            val placed = focusPrefs.getInt("seaweed_placed", 4)
+            if (placed < 4 && !BuildConfig.DEBUG && focusPrefs.getInt("decor_seaweed", 0) < 1) { toast("先兑换像素海草"); return }
+            focusPrefs.edit().putInt("seaweed_placed", if (placed > 0) placed - 1 else 1).apply()
+            updateBalanceFromPrefs(); syncSpeciesToDevice(); toast(if (placed > 0) "收回一株海草" else "海草正在种入鱼缸")
+        } else {
+            val key = "placed_bio_$id"
+            val placed = focusPrefs.getBoolean(key, true)
+            if (!placed && !BuildConfig.DEBUG && focusPrefs.getInt("decor_$id", 0) < 1) { toast("先兑换$name"); return }
+            focusPrefs.edit().putBoolean(key, !placed).apply()
+            updateBalanceFromPrefs(); syncSpeciesToDevice(); toast(if (placed) "已收回$name" else "$name 已放入鱼缸")
+        }
     }
     private fun growFish(fishId: String, fishName: String, baitKind: String, growth: Int) {
         val bait = focusPrefs.getInt("bait_$baitKind", 0)
@@ -1022,15 +1211,12 @@ class MainActivity : Activity() {
     private fun syncSpeciesToDevice() {
         if (gatt == null || commandChar == null) return
         val ids = listOf("koi", "neon", "mechanical", "angel", "gold", "betta", "puffer", "shark", "guppy", "eel", "jelly", "seahorse", "shrimp", "clown", "tang")
-        val species = ByteArray(10)
-        var slot = 0
-        ids.forEachIndexed { index, id ->
-            repeat(focusPrefs.getInt("fish_$id", 0).coerceAtMost(10 - slot)) {
-                if (slot < species.size) species[slot++] = index.toByte()
-            }
-        }
-        val displayMix = listOf(13, 14, 10, 3, 1, 0, 5, 4, 11, 12)
-        while (slot < species.size) { species[slot] = displayMix[slot % displayMix.size].toByte(); slot++ }
+        val configured = focusPrefs.getBoolean("placement_configured", false)
+        val chosen = if (configured) ids.mapIndexedNotNull { index, id -> if (focusPrefs.getBoolean("placed_$id", false)) index else null }.take(4) else listOf(13, 14, 10, 3)
+        val species = ByteArray(12) { 0xff.toByte() }
+        chosen.forEachIndexed { slot, index -> species[slot] = index.toByte() }
+        species[10] = focusPrefs.getInt("seaweed_placed", 4).coerceIn(0, 4).toByte()
+        species[11] = ((if (focusPrefs.getBoolean("placed_bio_turtle", true)) 1 else 0) or (if (focusPrefs.getBoolean("placed_bio_crab", true)) 2 else 0) or 4).toByte()
         send(20, species)
     }
     @SuppressLint("MissingPermission")
