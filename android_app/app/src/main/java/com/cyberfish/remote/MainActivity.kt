@@ -592,6 +592,7 @@ class MainActivity : Activity() {
         return scrollPage(content)
     }
     private fun makeCollectionPage(): View {
+        ensureFishSlotMap()
         val content = pageContent()
         val marketHeader = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(2), dp(6), dp(2), dp(8)) }
         marketHeader.addView(label("鱼市", 24f, 0xff111827.toInt(), true), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
@@ -1163,13 +1164,22 @@ class MainActivity : Activity() {
     }
 
     private fun toggleFishPlacement(id: String, name: String) {
-        val key = "placed_$id"
-        val placed = focusPrefs.getBoolean(key, false)
-        if (!placed && !BuildConfig.DEBUG && focusPrefs.getInt("fish_$id", 0) < 1) { toast("先兑换$name"); return }
-        val active = listOf("koi", "neon", "mechanical", "angel", "gold", "betta", "puffer", "shark", "guppy", "eel", "jelly", "seahorse", "shrimp", "clown", "tang").count { focusPrefs.getBoolean("placed_$it", false) }
-        if (!placed && active >= 4) { toast("C3 鱼缸最多放 4 条，先收回一条"); return }
-        focusPrefs.edit().putBoolean(key, !placed).putBoolean("placement_configured", true).apply()
-        updateBalanceFromPrefs(); syncSpeciesToDevice(); toast(if (placed) "已从鱼缸收回$name" else "$name 正在游入鱼缸")
+        ensureFishSlotMap()
+        val ids = fishSpeciesIds()
+        val species = ids.indexOf(id)
+        if (species < 0) return
+        val slot = (0..3).firstOrNull { focusPrefs.getInt("tank_slot_$it", -1) == species }
+        val edit = focusPrefs.edit().putBoolean("placement_configured", true)
+        if (slot != null) {
+            edit.putInt("tank_slot_$slot", -1).putBoolean("placed_$id", false)
+        } else {
+            if (!BuildConfig.DEBUG && focusPrefs.getInt("fish_$id", 0) < 1) { toast("先兑换$name"); return }
+            val freeSlot = (0..3).firstOrNull { focusPrefs.getInt("tank_slot_$it", -1) < 0 }
+            if (freeSlot == null) { toast("C3 鱼缸最多放 4 条，先收回一条"); return }
+            edit.putInt("tank_slot_$freeSlot", species).putBoolean("placed_$id", true)
+        }
+        edit.apply()
+        updateBalanceFromPrefs(); syncSpeciesToDevice(); toast(if (slot != null) "已从鱼缸收回$name" else "$name 正在从水面落入鱼缸")
     }
 
     private fun toggleDecorPlacement(id: String, name: String) {
@@ -1210,14 +1220,26 @@ class MainActivity : Activity() {
     }
     private fun syncSpeciesToDevice() {
         if (gatt == null || commandChar == null) return
-        val ids = listOf("koi", "neon", "mechanical", "angel", "gold", "betta", "puffer", "shark", "guppy", "eel", "jelly", "seahorse", "shrimp", "clown", "tang")
-        val configured = focusPrefs.getBoolean("placement_configured", false)
-        val chosen = if (configured) ids.mapIndexedNotNull { index, id -> if (focusPrefs.getBoolean("placed_$id", false)) index else null }.take(4) else listOf(13, 14, 10, 3)
+        ensureFishSlotMap()
         val species = ByteArray(12) { 0xff.toByte() }
-        chosen.forEachIndexed { slot, index -> species[slot] = index.toByte() }
+        for (slot in 0..3) {
+            val index = focusPrefs.getInt("tank_slot_$slot", -1)
+            if (index in 0..14) species[slot] = index.toByte()
+        }
         species[10] = focusPrefs.getInt("seaweed_placed", 4).coerceIn(0, 4).toByte()
         species[11] = ((if (focusPrefs.getBoolean("placed_bio_turtle", true)) 1 else 0) or (if (focusPrefs.getBoolean("placed_bio_crab", true)) 2 else 0) or 4).toByte()
         send(20, species)
+    }
+    private fun fishSpeciesIds() = listOf("koi", "neon", "mechanical", "angel", "gold", "betta", "puffer", "shark", "guppy", "eel", "jelly", "seahorse", "shrimp", "clown", "tang")
+    private fun ensureFishSlotMap() {
+        if (focusPrefs.getBoolean("fish_slots_v1", false)) return
+        val ids = fishSpeciesIds()
+        val initial = if (!focusPrefs.getBoolean("placement_configured", false)) listOf(13, 14, 10, 3) else
+            ids.mapIndexedNotNull { index, id -> if (focusPrefs.getBoolean("placed_$id", false)) index else null }.take(4)
+        val edit = focusPrefs.edit()
+        for (slot in 0..3) edit.putInt("tank_slot_$slot", initial.getOrNull(slot) ?: -1)
+        ids.forEachIndexed { index, id -> edit.putBoolean("placed_$id", index in initial) }
+        edit.putBoolean("fish_slots_v1", true).apply()
     }
     @SuppressLint("MissingPermission")
     private fun syncLocalWallet() {
