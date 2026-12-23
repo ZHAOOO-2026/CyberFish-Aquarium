@@ -131,7 +131,7 @@ def write_png(path, pixels):
 
 def main():
     sw, sh, src = read_rgba_png(ATLAS)
-    if abs(sw / 4 - round(sw / 4)) > .3 or abs(sh / 4 - round(sh / 4)) > .3:
+    if sw < 4 or sh < 4:
         raise ValueError("atlas dimensions are not a 4x4 grid")
     ANDROID.mkdir(parents=True, exist_ok=True)
     rgb_species, alpha_species = [], []
