@@ -59,15 +59,28 @@ def _polygon(sketch, points):
         lines.addByTwoPoints(_pt(a[0], a[1]), _pt(b[0], b[1]))
 
 
-def _extrude(component, sketch, distance_mm, operation, flipped=False):
+def _extrude(component, sketch, distance_mm, operation, flipped=False, target_body=None):
     if sketch.profiles.count == 0:
         raise RuntimeError("No closed profile in generated sketch")
-    feature_input = component.features.extrudeFeatures.createInput(sketch.profiles.item(0), operation)
-    feature_input.setDistanceExtent(False, adsk.core.ValueInput.createByString(f"{distance_mm} mm"))
-    feature_input.isDirectionFlipped = flipped
-    feature = component.features.extrudeFeatures.add(feature_input)
-    sketch.isVisible = False
-    return feature
+    extrudes = component.features.extrudeFeatures
+    profile = sketch.profiles.item(0)
+    last_error = None
+    directions = (flipped, not flipped) if operation == adsk.fusion.FeatureOperations.CutFeatureOperation else (flipped,)
+    for direction in directions:
+        feature_input = extrudes.createInput(profile, operation)
+        feature_input.setDistanceExtent(False, adsk.core.ValueInput.createByString(f"{distance_mm} mm"))
+        feature_input.isDirectionFlipped = direction
+        if target_body:
+            participants = adsk.core.ObjectCollection.create()
+            participants.add(target_body)
+            feature_input.participantBodies = participants
+        try:
+            feature = extrudes.add(feature_input)
+            sketch.isVisible = False
+            return feature
+        except Exception as error:
+            last_error = error
+    raise RuntimeError(f"Extrude/cut failed in both directions: {last_error}")
 
 
 def _rectangle_body(component, name, x, y, width, depth, z0, height):
@@ -115,7 +128,7 @@ def _build(component):
     # Hollow the body from below so the electronics can be assembled through the open bottom.
     cavity = component.sketches.add(component.xYConstructionPlane)
     _rect(cavity, -w / 2 + wall, -d / 2 + wall, w / 2 - wall, d / 2 - wall)
-    _extrude(component, cavity, h - roof, adsk.fusion.FeatureOperations.CutFeatureOperation)
+    _extrude(component, cavity, h - roof, adsk.fusion.FeatureOperations.CutFeatureOperation, target_body=shell)
 
     top = _offset_plane(component, component.xYConstructionPlane, h)
     lcd_y = -5.0
@@ -123,12 +136,12 @@ def _build(component):
     pcb_y = P["lcd_pcb_y"] + 2 * P["lcd_clearance"]
     lcd = component.sketches.add(top)
     _rect(lcd, -pcb_x / 2, lcd_y - pcb_y / 2, pcb_x / 2, lcd_y + pcb_y / 2)
-    _extrude(component, lcd, P["lcd_recess"], adsk.fusion.FeatureOperations.CutFeatureOperation, True)
+    _extrude(component, lcd, P["lcd_recess"], adsk.fusion.FeatureOperations.CutFeatureOperation, True, shell)
 
     aperture = component.sketches.add(top)
     a = P["lcd_active"] + 0.5
     _rect(aperture, -a / 2, lcd_y - a / 2, a / 2, lcd_y + a / 2)
-    _extrude(component, aperture, h + 0.5, adsk.fusion.FeatureOperations.CutFeatureOperation, True)
+    _extrude(component, aperture, h + 0.5, adsk.fusion.FeatureOperations.CutFeatureOperation, True, shell)
 
     # Four little retaining ledges overlap the PCB edge without covering the active LCD.
     ledge_z = h - P["lcd_recess"]
