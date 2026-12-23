@@ -519,11 +519,11 @@ class MainActivity : Activity() {
     private fun makeCollectionPage(): View {
         val content = pageContent()
         val fishOffers = listOf(
-            Triple("koi", "锦鲤", 4), Triple("neon", "霓虹灯鱼", 1), Triple("mechanical", "机械鱼", 5),
-            Triple("angel", "神仙鱼", 3), Triple("gold", "金鱼", 3), Triple("betta", "斗鱼", 4),
-            Triple("puffer", "河豚", 3), Triple("shark", "小鲨鱼", 6), Triple("guppy", "孔雀鱼", 2),
-            Triple("eel", "电鳗", 5), Triple("jelly", "蓝月水母", 4), Triple("seahorse", "海马", 5),
-            Triple("shrimp", "樱花虾", 2), Triple("clown", "小丑鱼", 4), Triple("tang", "蓝吊", 5)
+            Triple("koi", "铜带蝴蝶鱼", 4), Triple("neon", "皇家宝石鱼", 1), Triple("mechanical", "狐面鱼", 5),
+            Triple("angel", "皇帝神仙鱼", 3), Triple("gold", "红海蝶鱼", 3), Triple("betta", "火焰蓑鲉", 4),
+            Triple("puffer", "刺鲀", 3), Triple("shark", "黑鳍礁鲨", 6), Triple("guppy", "蓝绿雀鲷", 2),
+            Triple("eel", "海鳗", 5), Triple("jelly", "蓝月水母", 4), Triple("seahorse", "海马", 5),
+            Triple("shrimp", "清洁虾", 2), Triple("clown", "小丑鱼", 4), Triple("tang", "蓝吊", 5)
         )
         content.addView(section("鱼缸管理", "鱼群 · 鱼只 · 整体设置"))
         val tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 0, 0, dp(12)) }
@@ -603,7 +603,7 @@ class MainActivity : Activity() {
 
         fishPage.addView(section("鱼只管理", "手机保存每种鱼的数量、成长与收藏"))
         val inventory = card(0xffffffff.toInt(), 16)
-        inventory.addView(label("鱼缸最多显示 10 条鱼；含小丑鱼、蓝吊等热带鱼，购买后会重排鱼群。", 13f, 0xff64748b.toInt()).apply { setPadding(0, 0, 0, dp(8)) })
+        inventory.addView(label("鱼缸展示海水热带鱼与水母；购买后同步物种，场景保持轻量流畅。", 13f, 0xff64748b.toInt()).apply { setPadding(0, 0, 0, dp(8)) })
         fishOffers.forEachIndexed { i, offer ->
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(5), 0, dp(5)) }
             row.addView(FishMarkView(this, i, offer.first), LinearLayout.LayoutParams(dp(48), dp(42)))
@@ -1026,7 +1026,7 @@ class MainActivity : Activity() {
         if (::balanceText.isInitialized) {
             balanceText.text = "${focusPrefs.getInt("fish_coins", 0)} 鱼币  ·  ${focusPrefs.getInt("fish_count_local", 1)} 条鱼"
         }
-        val names = mapOf("koi" to "锦鲤", "neon" to "霓虹灯鱼", "mechanical" to "机械鱼", "angel" to "神仙鱼", "gold" to "金鱼", "betta" to "斗鱼", "puffer" to "河豚", "shark" to "小鲨鱼", "guppy" to "孔雀鱼", "eel" to "电鳗", "jelly" to "蓝月水母", "seahorse" to "海马", "shrimp" to "樱花虾", "clown" to "小丑鱼", "tang" to "蓝吊")
+        val names = mapOf("koi" to "铜带蝴蝶鱼", "neon" to "皇家宝石鱼", "mechanical" to "狐面鱼", "angel" to "皇帝神仙鱼", "gold" to "红海蝶鱼", "betta" to "火焰蓑鲉", "puffer" to "刺鲀", "shark" to "黑鳍礁鲨", "guppy" to "蓝绿雀鲷", "eel" to "海鳗", "jelly" to "蓝月水母", "seahorse" to "海马", "shrimp" to "清洁虾", "clown" to "小丑鱼", "tang" to "蓝吊")
         names.forEach { (id, name) -> fishCountLabels[id]?.forEach { it.text = "$name  ·  ${focusPrefs.getInt("fish_$id", 0)} 条 · Lv.${focusPrefs.getInt("growth_$id", 0)}" } }
         fishPreviewViews.values.forEach { it.invalidate() }
     }

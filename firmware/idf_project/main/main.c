@@ -62,7 +62,7 @@ typedef struct {float x,y,vx,vy,speed,phase;int size,facing;uint16_t color;float
 static fish_agent_t fish_agents[4]={
     {.x=43,.y=65,.speed=.62f,.size=18,.facing=1,.color=0xfd20,.speed_scale=.7f,.speed_goal=.7f},
     {.x=100,.y=108,.speed=2.25f,.phase=1.4f,.size=10,.facing=-1,.color=0x3dff,.speed_scale=.7f,.speed_goal=.7f},
-    {.x=164,.y=145,.speed=.78f,.phase=2.8f,.size=15,.facing=1,.color=0x07ff,.speed_scale=.7f,.speed_goal=.7f},
+    {.x=164,.y=145,.speed=.78f,.phase=2.8f,.size=22,.facing=1,.color=0x07ff,.speed_scale=.7f,.speed_goal=.7f},
     {.x=205,.y=68,.speed=2.65f,.phase=4.1f,.size=12,.facing=-1,.color=0xf92d,.speed_scale=.7f,.speed_goal=.7f}
 };
 // First-boot demo population includes reef fish and a jellyfish.
@@ -162,22 +162,68 @@ static void small_fish(int x,int y,uint16_t unused,int size,float phase,int dir,
     (void)unused;
 }
 static void fish_oval_fast(int cx,int cy,int rx,int ry,int dir,uint16_t color){if(rx<2)rx=2;if(ry<2)ry=2;for(int yy=-ry;yy<=ry;yy++){int xx=(int)(rx*sqrtf(1.0f-(float)(yy*yy)/(float)(ry*ry)));for(int x=-xx;x<=xx;x++)px(cx+dir*x,cy+yy,color);}}
+static void fish_oval_outline(int cx,int cy,int rx,int ry,int dir,uint16_t color){for(int a=0;a<360;a+=12){float t=a*.0174533f;px(cx+dir*(int)(rx*cosf(t)),cy+(int)(ry*sinf(t)),color);}}
 static void fish_tri_fast(int cx,int cy,int dir,int x0,int y0,int x1,int y1,int x2,int y2,uint16_t color){int miny=y0<y1?(y0<y2?y0:y2):(y1<y2?y1:y2),maxy=y0>y1?(y0>y2?y0:y2):(y1>y2?y1:y2);for(int y=miny;y<=maxy;y++){int xs[3],n=0;int ax[3]={x0,x1,x2},ay[3]={y0,y1,y2};for(int i=0,j=2;i<3;j=i++)if((ay[i]<=y&&ay[j]>y)||(ay[j]<=y&&ay[i]>y))xs[n++]=ax[i]+(int)(((int64_t)(y-ay[i])*(ax[j]-ax[i]))/(ay[j]-ay[i]));if(n==2){int lo=xs[0]<xs[1]?xs[0]:xs[1],hi=xs[0]>xs[1]?xs[0]:xs[1];for(int x=lo;x<=hi;x++)px(cx+dir*x,cy+y,color);}}}
-static void small_fish_fast(int x,int y,int size,float phase,int dir,int species){static const uint16_t body[15]={0xfdb0,0x3dff,0xfca0,0x9cf3,0xfbb0,0xd91f,0xe6b5,0x9d3a,0x55b5,0xb7f0,0x57df,0xadb5,0xfd50,0xfc80,0x249f};static const uint16_t fin[15]={0xfaa0,0xf81f,0xfd00,0xc618,0xf5a0,0xe15f,0xd6b5,0x6b74,0xe13f,0x8e40,0x8fdf,0x9d13,0xfca0,0xfbe0,0xffe0};static const uint16_t hi[15]={0xffdf,0xafff,0x07ff,0xe71c,0xffdf,0xff9f,0xffff,0xe71c,0xbfff,0xe7f0,0xdfff,0xef5f,0xffdf,0xffff,0xffe0};species%=15;dir=dir<0?-1:1;int len=size+14,rx=len/3,ry=len/6;if(species==1||species==7)ry=(ry>3)?ry-2:3;if(species==3){rx=len/4;ry=len/3;}if(species==6){rx=len/4;ry=rx;}if(species==8)rx=len/4;if(species==13||species==14){rx=len/3;ry=len/5;}if(species==9){rx=len/2;ry=(ry>3)?ry-1:3;}int beat=(int)(sinf(phase*(species==1?5.0f:2.7f))*(2+size/6));int tail=species==5||species==8?len/2:len/3;fish_tri_fast(x,y,dir,-rx+2,-1,-rx-tail,-ry-beat,-rx-tail,ry-beat,fin[species]);if(species==3){fish_tri_fast(x,y,dir,-rx/2,-ry+2,0,-ry*2,rx/2,-ry+2,fin[species]);fish_tri_fast(x,y,dir,-rx/2,ry-2,0,ry*2,rx/2,ry-2,fin[species]);}else if(species==7){fish_tri_fast(x,y,dir,-rx/3,-ry+1,0,-ry*2,rx/3,-ry+1,fin[species]);}else if(species==5){fish_tri_fast(x,y,dir,-rx/2,-ry+2,0,-ry*2,rx/2,-ry+2,fin[species]);}if(species==9){for(int i=0;i<7;i++){int bx=x+dir*(-rx+i*(rx*2/7)),by=y+(int)(sinf(phase*1.2f-i*.65f)*2);fish_oval_fast(bx,by,rx/5,ry-i/10,dir,body[species]);}}else fish_oval_fast(x,y,rx,ry,dir,body[species]);if(species==0||species==4){fish_oval_fast(x+dir*(-rx/3),y-ry/3,rx/3,ry/3,dir,hi[species]);}if(species==13){for(int i=-1;i<=1;i++){int bx=x+dir*i*rx/2;ln(bx,y-ry+1,bx,y+ry-1,0x1082);ln(bx+dir,y-ry+1,bx+dir,y+ry-1,hi[species]);}}if(species==14){fish_tri_fast(x,y,dir,-rx/2,-ry+1,0,-ry*2,rx/2,-ry+1,fin[species]);fish_tri_fast(x,y,dir,-rx/2,ry-1,0,ry*2,rx/2,ry-1,fin[species]);ln(x-dir*rx/3,y-ry/2,x+dir*rx/2,y-ry/2,0x0000);}if(species==1){ln(x-dir*rx/2,y,x+dir*rx/2,y,0xf81f);ln(x-dir*rx/3,y-2,x+dir*rx/2,y-2,hi[species]);}if(species==2){for(int i=-1;i<=1;i++)ln(x+dir*i*rx/2,y-ry+2,x+dir*i*rx/2,y+ry-2,fin[species]);}if(species==6){for(int i=0;i<6;i++){int a=i*6;fish_tri_fast(x,y,dir,(int)(rx*.65f*cosf(a)),(int)(ry*.65f*sinf(a)),(int)(rx*1.1f*cosf(a+1)),(int)(ry*1.1f*sinf(a+1)),(int)(rx*1.1f*cosf(a-1)),(int)(ry*1.1f*sinf(a-1)),fin[species]);}}if(species==10){for(int i=0;i<4;i++){int tx=x+dir*(i-2)*3;ln(tx,y+ry,tx+(int)(2*sinf(phase+i)),y+ry+size/2,hi[species]);}}if(species==12){for(int i=0;i<4;i++)fish_oval_fast(x-dir*i*3,y+(i>1?i-1:0),2,2,dir,fin[species]);}int eye_x=x+dir*(rx*2/3),eye_y=y-ry/4;circ(eye_x,eye_y,2,0xffff,1);px(eye_x+dir,eye_y,0x0000);if(species==11)ln(x+dir*rx/2,y-ry/2,x+dir*(rx+4),y-ry/2,hi[species]);}
+static void small_fish_fast(int x,int y,int size,float phase,int dir,int species){
+    species%=15;dir=dir<0?-1:1;
+    int len=size+16,rx=len/3,ry=len/6;
+    if(species==3){rx=len/4;ry=len/3;}
+    if(species==14){rx=len/3;ry=len/5;}
+    int beat=(int)(sinf(phase*4.2f)*(2+size/7));
+    uint16_t body,fin,shine,dark;
+    if(species==13){body=col(246,112,24);fin=col(239,74,35);shine=col(255,222,173);dark=col(32,29,36);}
+    else if(species==14){body=col(35,133,244);fin=col(255,215,30);shine=col(126,222,255);dark=col(13,31,82);}
+    else if(species==3){body=col(250,188,50);fin=col(40,133,202);shine=col(255,231,137);dark=col(26,48,91);}
+    else {static const uint16_t palette[12]={0xfdb0,0x3dff,0xfca0,0xfbb0,0xd91f,0xe6b5,0x9d3a,0x55b5,0xb7f0,0xfd50,0xfc80,0x249f};body=palette[species%12];fin=col(62,194,223);shine=col(208,247,255);dark=col(20,38,58);}
+    int tail_len=species==14?len/2:len/3;
+    fish_tri_fast(x,y,dir,-rx+2,0,-rx-tail_len,-ry/2-beat,-rx-tail_len,ry/2-beat,fin);
+    fish_line(x,y,-rx+1,0,-rx-tail_len,-ry/2-beat,dir,0,dark);
+    fish_line(x,y,-rx+1,0,-rx-tail_len,ry/2-beat,dir,0,dark);
+    if(species==3){
+        fish_tri_fast(x,y,dir,-rx/2,-ry+3,0,-ry*2,rx/2,-ry+3,fin);
+        fish_tri_fast(x,y,dir,-rx/2,ry-3,0,ry*2,rx/2,ry-3,fin);
+        for(int i=-1;i<=1;i++)fish_line(x,y,i*rx*.20f,-ry*.65f,i*rx*.16f,ry*.65f,dir,0,dark);
+    }else{
+        fish_tri_fast(x,y,dir,-rx/2,-ry+2,0,-ry-(species==14?5:4),rx/2,-ry+2,fin);
+        fish_tri_fast(x,y,dir,-rx/4,ry-1,rx/4,ry+4,rx/2,ry-1,fin);
+    }
+    fish_oval_fast(x,y,rx,ry,dir,body);
+    fish_oval_outline(x,y,rx,ry,dir,dark);
+    fish_oval_fast(x-dir*rx/5,y-ry/2,rx/2,ry/4,dir,shine);
+    fish_line(x,y,-rx/2,ry/2,rx/3,ry/2,dir,0,col(255,205,151));
+    int fin_swing=(int)(sinf(phase*3.2f)*2);
+    fish_tri_fast(x,y,dir,rx/6,-1,rx/2,fin_swing-ry/2,rx/2,fin_swing+ry/2,shine);
+    fish_line(x,y,rx/3,-ry/3,rx/3,ry/3,dir,0,dark);
+    fish_line(x,y,rx/3+2,-ry/3,rx/3+2,ry/3,dir,0,shine);
+    if(species==13){
+        for(int band=-1;band<=1;band++){int bx=band*rx/2;fish_line(x,y,bx,-ry+3,bx,ry-3,dir,0,dark);fish_line(x,y,bx-dir,-ry+4,bx-dir,ry-4,dir,0,shine);fish_line(x,y,bx+dir,-ry+4,bx+dir,ry-4,dir,0,shine);}
+        fish_tri_fast(x,y,dir,-rx/2,ry-1,-rx/3,ry+4,0,ry-1,shine);
+    }else if(species==14){
+        fish_line(x,y,-rx/3,-ry/2,0,-ry/3,dir,0,dark);fish_line(x,y,0,-ry/3,rx/3,-ry/2,dir,0,dark);
+        fish_tri_fast(x,y,dir,-rx-tail_len+2,-ry/4,-rx-tail_len/2,0,-rx-tail_len+2,ry/4,col(255,229,40));
+        for(int i=-1;i<=1;i++)fish_line(x,y,-rx/3,i*2,rx/4,i*2,dir,0,shine);
+    }else if(species==3){
+        for(int band=-1;band<=1;band++){int bx=band*rx/2;fish_line(x,y,bx,-ry+3,bx,ry-3,dir,0,dark);}
+        fish_line(x,y,-rx/2,-ry+2,rx/2,-ry+2,dir,0,shine);
+    }
+    int eye_x=x+dir*(rx*2/3),eye_y=y-ry/4;
+    circ(eye_x,eye_y,3,0xffff,1);circ(eye_x,eye_y,1,0x0000,1);px(eye_x-dir,eye_y-1,0xffff);
+}
 static void small_creature_fast(int x,int y,int size,float phase,int dir,int species){
     uint16_t body=species==10?0x57df:species==11?0xadb5:0xfd50;
     uint16_t light=species==10?0xdfff:species==11?0xef5f:0xffdf;
-    int r=size/4+3;
+    int r=size/4+4;
     if(species==10){
         // The bell visibly contracts and opens; tentacles lag and wave independently.
         int pulse=(int)(3.0f*sinf(phase*4.2f));
         int bell_rx=r+2+pulse/2,bell_ry=r+pulse;
         fish_oval_fast(x,y-r/2,bell_rx,bell_ry,1,body);
-        circ(x,y-r/2,bell_rx,light,0);
+        fish_oval_outline(x,y-r/2,bell_rx,bell_ry,1,light);
+        fish_oval_fast(x,y-r/2-2,bell_rx/2,bell_ry/2,1,col(125,218,255));
         ln(x-bell_rx+1,y-r/2+1,x+bell_rx-1,y-r/2+1,light);
-        for(int i=-2;i<=2;i++){
+        for(int i=-3;i<=3;i++){
             int sx=x+i*(r/2+1),lastx=sx,lasty=y-r/2+bell_ry;
-            int reach=size/4+6+(i&1)*2;
+            int reach=size/3+5+(i&1)*2;
             for(int k=1;k<=6;k++){
                 int yy=y-r/2+bell_ry+k*reach/6;
                 int xx=sx+(int)(sinf(phase*1.35f+i*.9f+k*.72f)*3.0f);
