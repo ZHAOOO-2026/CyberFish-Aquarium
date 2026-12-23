@@ -779,88 +779,26 @@ class MainActivity : Activity() {
     }
 
     private inner class FishMarkView(context: android.content.Context, private val species: Int = 0, private val fishId: String? = null) : View(context) {
-        private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        private val sprite: android.graphics.Bitmap = android.graphics.BitmapFactory.decodeResource(resources, when (species % 15) {
+            0 -> R.drawable.fish_00; 1 -> R.drawable.fish_01; 2 -> R.drawable.fish_02; 3 -> R.drawable.fish_03; 4 -> R.drawable.fish_04
+            5 -> R.drawable.fish_05; 6 -> R.drawable.fish_06; 7 -> R.drawable.fish_07; 8 -> R.drawable.fish_08; 9 -> R.drawable.fish_09
+            10 -> R.drawable.fish_10; 11 -> R.drawable.fish_11; 12 -> R.drawable.fish_12; 13 -> R.drawable.fish_13; else -> R.drawable.fish_14
+        })
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
             val s = minOf(width, height).toFloat()
             val cx = width / 2f; val cy = height / 2f
-            p.style = Paint.Style.FILL
-            p.color = 0xffeaf4ff.toInt(); canvas.drawRoundRect(0f, 0f, width.toFloat(), height.toFloat(), s * .27f, s * .27f, p)
+            p.style = Paint.Style.FILL; p.color = 0xffeaf4ff.toInt()
+            canvas.drawRoundRect(0f, 0f, width.toFloat(), height.toFloat(), s * .27f, s * .27f, p)
             val growth = fishId?.let { focusPrefs.getInt("growth_$it", 0) } ?: 0
-            val growthScale = 1f + growth.coerceIn(0, 3) * .07f
-            canvas.save(); canvas.scale(growthScale, growthScale, cx, cy)
-            if (species % 15 == 10) {
-                p.color = 0xff59c8ff.toInt(); p.style = Paint.Style.FILL
-                canvas.drawArc(cx - s * .29f, cy - s * .30f, cx + s * .29f, cy + s * .22f, 180f, 180f, true, p)
-                p.color = 0xff9be7ff.toInt(); canvas.drawOval(cx - s * .18f, cy - s * .21f, cx + s * .12f, cy - s * .12f, p)
-                p.color = 0xaa8cdcff.toInt(); p.style = Paint.Style.STROKE; p.strokeWidth = s * .035f
-                for (i in 0..3) {
-                    val x0 = cx - s * .20f + i * s * .13f
-                    val path = android.graphics.Path().apply { moveTo(x0, cy - s * .02f); quadTo(x0 + s * .10f, cy + s * .12f, x0 + if (i % 2 == 0) s * .03f else -s * .02f, cy + s * .35f) }
-                    canvas.drawPath(path, p)
-                }
-                p.style = Paint.Style.FILL; p.color = 0xffe8fbff.toInt(); canvas.drawCircle(cx - s * .12f, cy - s * .12f, s * .025f, p)
-                canvas.restore(); return
-            }
-            if (species % 15 == 11) {
-                p.color = 0xffffb25e.toInt(); p.style = Paint.Style.STROKE; p.strokeWidth = s * .12f; p.strokeCap = Paint.Cap.ROUND
-                val path = android.graphics.Path().apply { moveTo(cx + s * .06f, cy + s * .26f); cubicTo(cx - s * .20f, cy + s * .10f, cx + s * .15f, cy - s * .07f, cx, cy - s * .18f); cubicTo(cx - s * .13f, cy - s * .36f, cx + s * .22f, cy - s * .35f, cx + s * .19f, cy - s * .18f) }
-                canvas.drawPath(path, p); canvas.drawLine(cx - s * .02f, cy - s * .17f, cx + s * .30f, cy - s * .22f, p)
-                p.style = Paint.Style.FILL; p.color = 0xffffffff.toInt(); canvas.drawCircle(cx + s * .12f, cy - s * .24f, s * .055f, p); p.color = 0xff243449.toInt(); canvas.drawCircle(cx + s * .14f, cy - s * .24f, s * .025f, p)
-                canvas.restore(); return
-            }
-            if (species % 15 == 12) {
-                p.color = 0xfff79557.toInt(); p.style = Paint.Style.FILL
-                val body = android.graphics.Path().apply { moveTo(cx - s * .34f, cy - s * .12f); quadTo(cx, cy - s * .28f, cx + s * .30f, cy - s * .04f); quadTo(cx + s * .20f, cy + s * .20f, cx - s * .30f, cy + s * .10f); close() }
-                canvas.drawPath(body, p)
-                for (i in 0..3) { p.color = 0xffffdb9b.toInt(); p.strokeWidth = s * .025f; canvas.drawLine(cx - s * .20f + i * s * .12f, cy - s * .17f, cx - s * .18f + i * s * .12f, cy + s * .13f, p) }
-                p.color = 0xffffcc78.toInt(); canvas.drawLine(cx - s * .28f, cy - s * .10f, cx - s * .43f, cy - s * .31f, p); canvas.drawLine(cx - s * .22f, cy - s * .12f, cx - s * .37f, cy - s * .37f, p)
-                p.color = 0xff263447.toInt(); canvas.drawCircle(cx + s * .23f, cy - s * .08f, s * .035f, p)
-                canvas.restore(); return
-            }
-            val bodyHalf = when (species % 15) { 3 -> .27f; 6 -> .23f; 1, 7, 9 -> .12f; else -> .18f }
-            val bodyLeft = cx - s * .25f; val bodyRight = cx + s * .22f
-            val bodyTop = cy - s * bodyHalf; val bodyBottom = cy + s * bodyHalf
-            val tail = android.graphics.Path().apply {
-                moveTo(bodyLeft + s * .02f, cy)
-                lineTo(cx - s * .43f, cy - s * .22f)
-                quadTo(cx - s * .38f, cy, cx - s * .43f, cy + s * .22f)
-                close()
-            }
-            val bodyColors = intArrayOf(0xfff59e63.toInt(), 0xff28c8db.toInt(), 0xffffbd32.toInt(), 0xff92a9c1.toInt(), 0xfff59855.toInt(), 0xffe86db8.toInt(), 0xffe7cc7b.toInt(), 0xffa8bfd8.toInt(), 0xff54d2a6.toInt(), 0xffd8ec6a.toInt(), 0xff59c8ff.toInt(), 0xffffb25e.toInt(), 0xfff79557.toInt(), 0xffffa444.toInt(), 0xff168cff.toInt())
-            val finColors = intArrayOf(0xffe87943.toInt(), 0xfff044a2.toInt(), 0xffa46b13.toInt(), 0xff667f99.toInt(), 0xffe95d51.toInt(), 0xffdf45a6.toInt(), 0xffb99d54.toInt(), 0xff68849f.toInt(), 0xffe956b6.toInt(), 0xff8cae32.toInt(), 0xff59c8ff.toInt(), 0xffffb25e.toInt(), 0xfff79557.toInt(), 0xfff07422.toInt(), 0xffffd52a.toInt())
-            val bodyColor = bodyColors[species % bodyColors.size]
-            if (species % 15 == 5 || species % 15 == 8) {
-                val fan = android.graphics.Path().apply { moveTo(bodyLeft + s * .02f, cy); lineTo(cx - s * .47f, cy - s * .31f); quadTo(cx - s * .35f, cy, cx - s * .47f, cy + s * .31f); close() }
-                p.color = finColors[species % finColors.size]; canvas.drawPath(fan, p)
-            }
-            p.color = if (species % 15 == 14) finColors[11] else bodyColor; canvas.drawPath(tail, p)
-            p.color = bodyColor; canvas.drawOval(bodyLeft, bodyTop, bodyRight, bodyBottom, p)
-            if (species % 15 == 13) {
-                p.style = Paint.Style.STROKE; p.strokeCap = Paint.Cap.ROUND; p.strokeWidth = s * .055f; p.color = 0xff202b38.toInt()
-                for (stripe in -1..1) canvas.drawLine(cx + stripe * s * .105f, bodyTop + s * .025f, cx + stripe * s * .105f, bodyBottom - s * .025f, p)
-                p.strokeWidth = s * .035f; p.color = 0xfff7f3e7.toInt()
-                for (stripe in -1..1) canvas.drawLine(cx + stripe * s * .105f, bodyTop + s * .025f, cx + stripe * s * .105f, bodyBottom - s * .025f, p)
-                p.style = Paint.Style.FILL
-            }
-            val dorsal = android.graphics.Path().apply { moveTo(cx - s * .12f, bodyTop + s * .02f); quadTo(cx, cy - s * (if (species % 15 == 3) .45f else .30f), cx + s * .12f, bodyTop + s * .02f); close() }
-            p.color = finColors[species % finColors.size]; canvas.drawPath(dorsal, p)
-            p.color = 0x66ffffff; p.strokeWidth = s * .025f; p.style = Paint.Style.STROKE
-            if (species % 15 == 3 || species % 15 == 4) {
-                canvas.drawLine(cx - s * .05f, cy - s * .12f, cx - s * .05f, cy + s * .12f, p)
-                canvas.drawLine(cx + s * .04f, cy - s * .13f, cx + s * .04f, cy + s * .13f, p)
-            } else if (species % 15 == 2 || species % 15 == 6) {
-                canvas.drawCircle(cx - s * .08f, cy, s * .035f, p); canvas.drawCircle(cx + s * .03f, cy + s * .06f, s * .03f, p)
-            } else if (species % 15 == 1 || species % 15 == 9) canvas.drawLine(cx - s * .06f, cy, cx + s * .18f, cy, p)
-            p.style = Paint.Style.FILL
-            p.color = 0xffeff6ff.toInt(); canvas.drawCircle(cx + s * .13f, cy - s * .055f, s * .045f, p)
-            p.color = 0xff172554.toInt(); canvas.drawCircle(cx + s * .145f, cy - s * .055f, s * .022f, p)
-            p.color = 0xff1d4ed8.toInt(); p.strokeWidth = s * .018f; p.style = Paint.Style.STROKE
-            canvas.drawArc(cx + s * .10f, cy - s * .08f, cx + s * .21f, cy + s * .08f, 75f, 210f, false, p)
+            val scale = 1f + growth.coerceIn(0, 3) * .07f
+            canvas.save(); canvas.scale(scale, scale, cx, cy)
+            val inset = s * .025f
+            canvas.drawBitmap(sprite, null, android.graphics.RectF(inset, inset, width - inset, height - inset), p)
             canvas.restore()
         }
-    }
-    private fun button(text: String, primary: Boolean, action: () -> Unit) = Button(this).apply {
+    }    private fun button(text: String, primary: Boolean, action: () -> Unit) = Button(this).apply {
         this.text=text; textSize=13f; isAllCaps=false; setTypeface(typeface, Typeface.BOLD); gravity=Gravity.CENTER
         setTextColor(if (primary) Color.WHITE else 0xff3c4148.toInt())
         background=rounded(if (primary) 0xff3b82f6.toInt() else 0xffeef0f2.toInt(), 24)

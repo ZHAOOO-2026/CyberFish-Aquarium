@@ -39,3 +39,9 @@ The ESP32-C3 module used here has 4 MB flash. The project partition table is con
 ## Android
 
 Open `android_app/` in Android Studio and run the `app` configuration on an Android device. The app syncs aquarium species and controls over BLE.
+
+## Aquarium species artwork
+
+The same transparent sprite set is used by the firmware and the fish market previews. Species IDs 0–14 map to copperband butterflyfish, royal gramma, foxface rabbitfish, emperor angelfish, red sea butterflyfish, lionfish, pufferfish, blacktip reef shark, blue-green damselfish, moray eel, moon jellyfish, seahorse, cleaner shrimp, clownfish, and blue tang. Each species keeps its own silhouette and colors; the firmware mirrors the sprite for left-facing swims and pulses the jellyfish sprite.
+
+The generated RGBA source atlas is in `firmware/assets/fish_sprite_atlas.png`. To rebuild the compact RGB565+alpha firmware header and Android preview PNGs, run `python tools/build_fish_assets.py` from the repository root.

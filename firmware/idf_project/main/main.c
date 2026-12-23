@@ -179,9 +179,9 @@ static void sprite_draw(int cx,int cy,int sw,int sh,const uint16_t *rgb,const ui
 }
 static void small_fish_fast(int x,int y,int size,float phase,int dir,int species){
     species%=15;dir=dir<0?-1:1;
-    if(species==13){float s=.72f+(float)size/58.0f;sprite_draw(x,y,CF_CLOWN_W,CF_CLOWN_H,cf_clown_rgb,cf_clown_alpha,dir,s);return;}
-    if(species==14){float s=.72f+(float)size/58.0f;sprite_draw(x,y,CF_BLUE_TANG_W,CF_BLUE_TANG_H,cf_blue_tang_rgb,cf_blue_tang_alpha,dir,s);return;}
-    if(species==3){float s=.62f+(float)size/58.0f;sprite_draw(x,y,CF_EMPEROR_ANGEL_W,CF_EMPEROR_ANGEL_H,cf_emperor_angel_rgb,cf_emperor_angel_alpha,dir,s);return;}
+    float sprite_scale=.72f+(float)size/58.0f;
+    sprite_draw(x,y,CF_FISH_W,CF_FISH_H,cf_fish_rgb[species],cf_fish_alpha[species],dir,sprite_scale);
+    return;
     int len=size+16,rx=len/3,ry=len/6;
     if(species==3){rx=len/4;ry=len/3;}
     if(species==14){rx=len/3;ry=len/5;}
@@ -225,41 +225,7 @@ static void small_fish_fast(int x,int y,int size,float phase,int dir,int species
     int eye_x=x+dir*(rx*2/3),eye_y=y-ry/4;
     circ(eye_x,eye_y,3,0xffff,1);circ(eye_x,eye_y,1,0x0000,1);px(eye_x-dir,eye_y-1,0xffff);
 }
-static void small_creature_fast(int x,int y,int size,float phase,int dir,int species){
-    uint16_t body=species==10?0x57df:species==11?0xadb5:0xfd50;
-    uint16_t light=species==10?0xdfff:species==11?0xef5f:0xffdf;
-    int r=size/4+4;
-    if(species==10){
-        float jelly_scale=1.0f+.065f*sinf(phase*4.2f);
-        sprite_draw(x,y,CF_JELLYFISH_W,CF_JELLYFISH_H,cf_jellyfish_rgb,cf_jellyfish_alpha,dir,jelly_scale);
-        return;
-        // The bell visibly contracts and opens; tentacles lag and wave independently.
-        int pulse=(int)(3.0f*sinf(phase*4.2f));
-        int bell_rx=r+2+pulse/2,bell_ry=r+pulse;
-        fish_oval_fast(x,y-r/2,bell_rx,bell_ry,1,body);
-        fish_oval_outline(x,y-r/2,bell_rx,bell_ry,1,light);
-        fish_oval_fast(x,y-r/2-2,bell_rx/2,bell_ry/2,1,col(125,218,255));
-        ln(x-bell_rx+1,y-r/2+1,x+bell_rx-1,y-r/2+1,light);
-        for(int i=-3;i<=3;i++){
-            int sx=x+i*(r/2+1),lastx=sx,lasty=y-r/2+bell_ry;
-            int reach=size/3+5+(i&1)*2;
-            for(int k=1;k<=6;k++){
-                int yy=y-r/2+bell_ry+k*reach/6;
-                int xx=sx+(int)(sinf(phase*1.35f+i*.9f+k*.72f)*3.0f);
-                ln(lastx,lasty,xx,yy,light);lastx=xx;lasty=yy;
-            }
-        }
-        circ(x+r/2,y-r/2-1,1,0xffff,1);
-        return;
-    }
-    if(species==11){
-        for(int i=0;i<5;i++){int yy=y+r-i*(r/2),xx=x+(int)(sinf(phase*.65f+i*.5f)*2);fish_oval_fast(xx,yy,r/3+1,r/3+1,dir,body);if(i<4)ln(xx-dir,yy,xx+dir,yy-2,light);}
-        fish_oval_fast(x+dir*r/3,y-r,2,2,dir,light);ln(x+dir*r/3,y-r,x+dir*(r+4),y-r-1,light);int tailx=x-dir*r/2,taily=y+r;ln(tailx,taily,tailx-dir*3,taily+2,light);ln(tailx-dir*3,taily+2,tailx-dir*4,taily-1,light);return;
-    }
-    int kick=(phase<8.0f)?(int)((8.0f-phase)*1.4f):0;
-    for(int i=0;i<6;i++){int xx=x-dir*i*(r/3+1),yy=y+(i>2?i-2:0)+(i&1?kick/2:0);fish_oval_fast(xx,yy,r/3+2,r/3+1,dir,body);ln(xx,yy-r/3,xx+dir,yy-r/3,light);if(i<5)ln(xx-dir,yy+1,xx-dir*2,yy+4+(int)(2*sinf(phase*.8f+i)),light);}
-    fish_tri_fast(x,y,dir,-r*2,1,-r*3,-r/2-kick,-r*3,r/2+kick,light);ln(x+dir*r/2,y-r,x+dir*(r+5),y-r-4,light);ln(x+dir*r/2,y-r,x+dir*(r+6),y-r+1,light);
-}
+static void small_creature_fast(int x,int y,int size,float phase,int dir,int species){float sprite_scale=.72f+(float)size/58.0f;if(species==10)sprite_scale*=1.0f+.065f*sinf(phase*4.2f);sprite_draw(x,y,CF_FISH_W,CF_FISH_H,cf_fish_rgb[species],cf_fish_alpha[species],dir,sprite_scale);}
 static void aquarium_step(float dt){
     int sx=0,sy=0,sn=0;
     for(int i=0;i<6;i++) if(flakes[i].active){
