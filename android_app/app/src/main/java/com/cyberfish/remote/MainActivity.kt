@@ -1199,7 +1199,23 @@ class MainActivity : Activity() {
     private fun growFish(fishId: String, fishName: String, baitKind: String, growth: Int) {
         val bait = focusPrefs.getInt("bait_$baitKind", 0)
         if (bait < 1) { toast("先兑换鱼饵"); return }
-        if (focusPrefs.getInt("fish_$fishId", 0) < 1) { toast("先在鱼市兑换一条$fishName"); return }
+        ensureFishSlotMap()
+        val species = fishSpeciesIds().indexOf(fishId)
+        var placed = (0..3).any { focusPrefs.getInt("tank_slot_$it", -1) == species }
+        var autoAdded = false
+        if (!placed && BuildConfig.DEBUG) {
+            val freeSlot = (0..3).firstOrNull { focusPrefs.getInt("tank_slot_$it", -1) < 0 }
+            if (freeSlot == null) { toast("鱼缸已满，先收回一条鱼再放入要喂的鱼"); return }
+            val edit = focusPrefs.edit().putInt("tank_slot_$freeSlot", species).putBoolean("placed_$fishId", true).putBoolean("placement_configured", true)
+            if (focusPrefs.getInt("fish_$fishId", 0) < 1) {
+                edit.putInt("fish_$fishId", 1).putInt("fish_count_local", focusPrefs.getInt("fish_count_local", 1) + 1)
+            }
+            edit.apply(); placed = true; autoAdded = true
+            syncSpeciesToDevice(); walletDirty = true; syncLocalWallet()
+        } else if (!placed) {
+            if (focusPrefs.getInt("fish_$fishId", 0) < 1) toast("先在鱼市兑换一条$fishName") else toast("先把${fishName}放入鱼缸再投喂")
+            return
+        }
         val pointsKey = "growth_points_$fishId"
         val levelKey = "growth_$fishId"
         val points = focusPrefs.getInt(pointsKey, 0) + growth
@@ -1207,7 +1223,9 @@ class MainActivity : Activity() {
         val level = focusPrefs.getInt(levelKey, 0) + gainedLevels
         focusPrefs.edit().putInt("bait_$baitKind", bait - 1).putInt(pointsKey, points % 5).putInt(levelKey, level).apply()
         updateBalanceFromPrefs()
-        toast(if (level >= 3) "${fishName}已经长成大鱼，成长 Lv.$level" else "${fishName}成长 Lv.$level")
+        if (gatt != null && commandChar != null) send(9)
+        val prefix = if (autoAdded) "已免费放入鱼缸并投喂：" else "已投喂："
+        toast(prefix + if (level >= 3) "${fishName}已经长成大鱼，成长 Lv.$level" else "${fishName}成长 Lv.$level")
     }
     private fun sellFish(id: String, name: String) {
         if (focusPrefs.getInt("fish_count_local", 1) <= 1 || focusPrefs.getInt("fish_$id", 0) < 1) { toast("没有可出售的$name，且鱼缸至少留一条鱼"); return }
