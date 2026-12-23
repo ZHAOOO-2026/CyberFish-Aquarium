@@ -181,10 +181,25 @@ static void sprite_draw(int cx,int cy,int sw,int sh,const uint16_t *rgb,const ui
         }
     }
 }
+static void sprite_draw_swim(int cx,int cy,int sw,int sh,const uint16_t *rgb,const uint8_t *alpha,int dir,float scale,float phase){
+    int dw=(int)(sw*scale+.5f),dh=(int)(sh*scale+.5f);if(dw<2||dh<2)return;
+    int left=cx-dw/2,top=cy-dh/2,tail_shift[64]={0};
+    for(int sx=0;sx<sw&&sx<64;sx++){float weight=sx<sw*.46f?(sw*.46f-sx)/(sw*.46f):0.0f;tail_shift[sx]=(int)(sinf(phase*5.4f+sx*.19f)*weight*4.2f*scale);}
+    for(int oy=0;oy<dh;oy++){
+        int sy=oy*sh/dh;
+        for(int ox=0;ox<dw;ox++){
+            int sx=ox*sw/dw;if(dir<0)sx=sw-1-sx;
+            int dy=top+oy+((sx<64)?tail_shift[sx]:0);if((unsigned)(left+ox)>=W||(unsigned)dy>=H)continue;
+            int i=sy*sw+sx;uint8_t a=alpha[i];if(a<18)continue;
+            if(a>242)px(left+ox,dy,rgb[i]);else px_blend(left+ox,dy,rgb[i],a);
+        }
+    }
+}
 static void small_fish_fast(int x,int y,int size,float phase,int dir,int species){
     species%=15;dir=dir<0?-1:1;
     float sprite_scale=(.62f+(float)size/90.0f)*1.20f;
-    sprite_draw(x,y,CF_FISH_W,CF_FISH_H,cf_fish_rgb[species],cf_fish_alpha[species],dir,sprite_scale);
+    int bob=(int)(2.0f*sinf(phase*2.8f));
+    sprite_draw_swim(x,y+bob,CF_FISH_W,CF_FISH_H,cf_fish_rgb[species],cf_fish_alpha[species],dir,sprite_scale,phase);
     return;
     int len=size+16,rx=len/3,ry=len/6;
     if(species==3){rx=len/4;ry=len/3;}
@@ -229,7 +244,7 @@ static void small_fish_fast(int x,int y,int size,float phase,int dir,int species
     int eye_x=x+dir*(rx*2/3),eye_y=y-ry/4;
     circ(eye_x,eye_y,3,0xffff,1);circ(eye_x,eye_y,1,0x0000,1);px(eye_x-dir,eye_y-1,0xffff);
 }
-static void small_creature_fast(int x,int y,int size,float phase,int dir,int species){float sprite_scale=(.62f+(float)size/90.0f)*1.20f;if(species==10)sprite_scale*=1.0f+.065f*sinf(phase*4.2f);sprite_draw(x,y,CF_FISH_W,CF_FISH_H,cf_fish_rgb[species],cf_fish_alpha[species],dir,sprite_scale);}
+static void small_creature_fast(int x,int y,int size,float phase,int dir,int species){float sprite_scale=(.62f+(float)size/90.0f)*1.20f;int bob=(int)(2.0f*sinf(phase*2.8f));if(species==10){sprite_scale*=1.0f+.10f*sinf(phase*3.0f);sprite_draw(x,y+bob,CF_FISH_W,CF_FISH_H,cf_fish_rgb[species],cf_fish_alpha[species],dir,sprite_scale);}else sprite_draw_swim(x,y+bob,CF_FISH_W,CF_FISH_H,cf_fish_rgb[species],cf_fish_alpha[species],dir,sprite_scale,phase);}
 static void aquarium_step(float dt){
     int sx=0,sy=0,sn=0;
     for(int i=0;i<6;i++) if(flakes[i].active){
@@ -244,8 +259,8 @@ static void aquarium_step(float dt){
     if(friend_timer>0)friend_timer-=dt;
     for(int f=0;f<4;f++){
         fish_agent_t *a=&fish_agents[f];int sp=fish_species[f];if(sp>=15)continue;
-        if(a->entering==1){a->vx=0;a->vy+=.30f*dt;if(a->vy>4.2f)a->vy=4.2f;a->y+=a->vy*dt;if(a->y>=a->entry_target){a->y=a->entry_target;a->entering=2;a->entry_timer=8.0f;a->vx=(float)a->entry_dir*4.0f;a->vy=-.8f;entry_splashes[f].x=(int)a->x;entry_splashes[f].y=(int)a->y;entry_splashes[f].dir=a->entry_dir;entry_splashes[f].age=0;entry_splashes[f].active=1;}a->phase+=.11f*dt;continue;}
-        if(a->entering==2){a->entry_timer-=dt;float kick=a->entry_timer>0?a->entry_timer/8.0f:0.0f;a->vx=(float)a->entry_dir*(1.35f+2.9f*kick);a->vy=-.75f*sinf((8.0f-a->entry_timer)*1.45f);a->x+=a->vx*dt;a->y+=a->vy*dt;a->phase+=.30f*dt;if(a->entry_timer<=0){a->entering=0;a->speed_scale=1.45f;a->speed_goal=1.45f;a->speed_timer=25.0f;a->heading=atan2f(a->vy,a->vx);}continue;}
+        if(a->entering==1){a->vx=0;a->vy+=.30f*dt;if(a->vy>4.2f)a->vy=4.2f;a->y+=a->vy*dt;if(a->y>=a->entry_target){a->y=a->entry_target;a->entering=2;a->entry_timer=14.0f;a->vx=0;a->vy=0;entry_splashes[f].x=(int)a->x;entry_splashes[f].y=(int)a->y;entry_splashes[f].dir=a->entry_dir;entry_splashes[f].age=0;entry_splashes[f].active=1;}a->phase+=.11f*dt;continue;}
+        if(a->entering==2){a->entry_timer-=dt;if(a->entry_timer>6.0f){a->vx=sinf(anim_frame*.82f+f)*.75f;a->vy=0;a->x+=a->vx*dt;a->y=a->entry_target+sinf(anim_frame*.95f+f)*2.4f;a->phase+=.82f*dt;}else{float kick=a->entry_timer>0?a->entry_timer/6.0f:0.0f;a->vx=(float)a->entry_dir*(1.45f+3.1f*kick);a->vy=-1.2f*sinf((6.0f-a->entry_timer)*1.7f);a->x+=a->vx*dt;a->y=a->entry_target+sinf(anim_frame*.95f+f)*2.4f;a->phase+=1.05f*dt;}if(a->entry_timer<=0){a->entering=0;a->speed_scale=1.55f;a->speed_goal=1.55f;a->speed_timer=25.0f;a->heading=atan2f(a->vy,a->vx);}continue;}
         if(a->speed_scale<.1f){a->speed_scale=.7f;a->speed_goal=.7f;}
         if(a->turn_timer<=0){
             if(a->heading==0.0f)a->heading=(float)(rand()%6283)/1000.0f;
