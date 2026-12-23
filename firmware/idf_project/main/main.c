@@ -30,6 +30,7 @@
 #include "services/gap/ble_svc_gap.h"
 #include "services/gatt/ble_svc_gatt.h"
 #include "os/os_mbuf.h"
+#include "fish_sprites.h"
 
 #define W 240
 #define H 240
@@ -164,8 +165,23 @@ static void small_fish(int x,int y,uint16_t unused,int size,float phase,int dir,
 static void fish_oval_fast(int cx,int cy,int rx,int ry,int dir,uint16_t color){if(rx<2)rx=2;if(ry<2)ry=2;for(int yy=-ry;yy<=ry;yy++){int xx=(int)(rx*sqrtf(1.0f-(float)(yy*yy)/(float)(ry*ry)));for(int x=-xx;x<=xx;x++)px(cx+dir*x,cy+yy,color);}}
 static void fish_oval_outline(int cx,int cy,int rx,int ry,int dir,uint16_t color){for(int a=0;a<360;a+=12){float t=a*.0174533f;px(cx+dir*(int)(rx*cosf(t)),cy+(int)(ry*sinf(t)),color);}}
 static void fish_tri_fast(int cx,int cy,int dir,int x0,int y0,int x1,int y1,int x2,int y2,uint16_t color){int miny=y0<y1?(y0<y2?y0:y2):(y1<y2?y1:y2),maxy=y0>y1?(y0>y2?y0:y2):(y1>y2?y1:y2);for(int y=miny;y<=maxy;y++){int xs[3],n=0;int ax[3]={x0,x1,x2},ay[3]={y0,y1,y2};for(int i=0,j=2;i<3;j=i++)if((ay[i]<=y&&ay[j]>y)||(ay[j]<=y&&ay[i]>y))xs[n++]=ax[i]+(int)(((int64_t)(y-ay[i])*(ax[j]-ax[i]))/(ay[j]-ay[i]));if(n==2){int lo=xs[0]<xs[1]?xs[0]:xs[1],hi=xs[0]>xs[1]?xs[0]:xs[1];for(int x=lo;x<=hi;x++)px(cx+dir*x,cy+y,color);}}}
+static void sprite_draw(int cx,int cy,int sw,int sh,const uint16_t *rgb,const uint8_t *alpha,int dir,float scale){
+    int dw=(int)(sw*scale+.5f),dh=(int)(sh*scale+.5f);if(dw<2||dh<2)return;
+    int left=cx-dw/2,top=cy-dh/2;
+    for(int oy=0;oy<dh;oy++){
+        int sy=oy*sh/dh;if((unsigned)(top+oy)>=H)continue;
+        for(int ox=0;ox<dw;ox++){
+            int sx=ox*sw/dw;if(dir<0)sx=sw-1-sx;
+            int i=sy*sw+sx;uint8_t a=alpha[i];if(a<18)continue;
+            if(a>242)px(left+ox,top+oy,rgb[i]);else px_blend(left+ox,top+oy,rgb[i],a);
+        }
+    }
+}
 static void small_fish_fast(int x,int y,int size,float phase,int dir,int species){
     species%=15;dir=dir<0?-1:1;
+    if(species==13){float s=.72f+(float)size/58.0f;sprite_draw(x,y,CF_CLOWN_W,CF_CLOWN_H,cf_clown_rgb,cf_clown_alpha,dir,s);return;}
+    if(species==14){float s=.72f+(float)size/58.0f;sprite_draw(x,y,CF_BLUE_TANG_W,CF_BLUE_TANG_H,cf_blue_tang_rgb,cf_blue_tang_alpha,dir,s);return;}
+    if(species==3){float s=.62f+(float)size/58.0f;sprite_draw(x,y,CF_EMPEROR_ANGEL_W,CF_EMPEROR_ANGEL_H,cf_emperor_angel_rgb,cf_emperor_angel_alpha,dir,s);return;}
     int len=size+16,rx=len/3,ry=len/6;
     if(species==3){rx=len/4;ry=len/3;}
     if(species==14){rx=len/3;ry=len/5;}
@@ -214,6 +230,9 @@ static void small_creature_fast(int x,int y,int size,float phase,int dir,int spe
     uint16_t light=species==10?0xdfff:species==11?0xef5f:0xffdf;
     int r=size/4+4;
     if(species==10){
+        float jelly_scale=1.0f+.065f*sinf(phase*4.2f);
+        sprite_draw(x,y,CF_JELLYFISH_W,CF_JELLYFISH_H,cf_jellyfish_rgb,cf_jellyfish_alpha,dir,jelly_scale);
+        return;
         // The bell visibly contracts and opens; tentacles lag and wave independently.
         int pulse=(int)(3.0f*sinf(phase*4.2f));
         int bell_rx=r+2+pulse/2,bell_ry=r+pulse;
